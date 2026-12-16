@@ -129,6 +129,8 @@ func TestRunReviewRejectsBadInputBeforeAnyRequest(t *testing.T) {
 		{"bad concurrency", reviewOptions{Enterprise: "acme", Concurrency: 0}, "--concurrency must be at least 1"},
 		{"bad fail-on", reviewOptions{Enterprise: "acme", Concurrency: 1, FailOn: "severe"}, "invalid --fail-on"},
 		{"bad deployment", reviewOptions{Enterprise: "acme", Concurrency: 1, Deployment: "gitlab"}, "invalid --deployment"},
+		{"bad format", reviewOptions{Enterprise: "acme", Concurrency: 1, Format: "docx", FormatExplicit: true}, "invalid --format \"docx\": use pdf, markdown or json"},
+		{"format contradicts output", reviewOptions{Enterprise: "acme", Concurrency: 1, Format: "pdf", FormatExplicit: true, Output: "review.md"}, "--format pdf does not match the --output file \"review.md\""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,6 +139,55 @@ func TestRunReviewRejectsBadInputBeforeAnyRequest(t *testing.T) {
 				t.Errorf("got %v, want an error containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestResolveFormatAndDefaultPaths(t *testing.T) {
+	tests := []struct {
+		value    string
+		explicit bool
+		output   string
+		want     string
+		wantErr  bool
+	}{
+		{"pdf", false, "", formatPDF, false},
+		{"", false, "", formatPDF, false},
+		{"pdf", false, "out/review.md", formatMarkdown, false},
+		{"pdf", false, "review.MARKDOWN", formatMarkdown, false},
+		{"pdf", false, "review.json", formatJSON, false},
+		{"pdf", false, "review.txt", formatPDF, false},
+		{"markdown", true, "", formatMarkdown, false},
+		{"MD", true, "review.txt", formatMarkdown, false},
+		{"json", true, "review.JSON", formatJSON, false},
+		{"json", true, "review.pdf", "", true},
+		{"docx", true, "", "", true},
+	}
+	for _, tc := range tests {
+		got, err := resolveFormat(tc.value, tc.explicit, tc.output)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("resolveFormat(%q, %v, %q) = %q, %v; want %q (error %v)", tc.value, tc.explicit, tc.output, got, err, tc.want, tc.wantErr)
+		}
+	}
+
+	for format, want := range map[string]string{
+		formatPDF:      "policy-review-acme-2026-03-01.pdf",
+		formatMarkdown: "policy-review-acme-2026-03-01.md",
+		formatJSON:     "policy-review-acme-2026-03-01.json",
+	} {
+		if got := defaultOutputPath("acme", testNow, format); got != want {
+			t.Errorf("defaultOutputPath(%s) = %q, want %q", format, got, want)
+		}
+	}
+
+	r := evaluate(cloudDeployment(), baseEnterprise())
+	for format, prefix := range map[string]string{formatPDF: "%PDF-", formatMarkdown: "# GitHub policy review: acme", formatJSON: "{"} {
+		data, err := renderReport(r, format)
+		if err != nil || !strings.HasPrefix(string(data), prefix) {
+			t.Errorf("renderReport(%s) starts with %q, error %v", format, truncate(string(data), 20), err)
+		}
+	}
+	if !samePath("report.json", "./report.json") || samePath("a.json", "b.json") {
+		t.Error("samePath must compare cleaned absolute paths")
 	}
 }
 

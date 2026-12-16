@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -86,6 +87,15 @@ func findOptional(r *Report, name string) *OptionalSetting {
 	for i := range r.Optional {
 		if r.Optional[i].Name == name {
 			return &r.Optional[i]
+		}
+	}
+	return nil
+}
+
+func findManual(r *Report, id string) *ManualCheck {
+	for i := range r.ManualReview {
+		if r.ManualReview[i].ID == id {
+			return &r.ManualReview[i]
 		}
 	}
 	return nil
@@ -280,7 +290,7 @@ func TestAuditStreamingAndNeverInferringOptInSettings(t *testing.T) {
 			r := evaluate(tc.d, e)
 
 			opt := findOptional(r, "Audit log streaming")
-			if opt == nil || opt.Status != tc.wantStatus || opt.Source != "API" {
+			if opt == nil || opt.Status != tc.wantStatus {
 				t.Errorf("streaming row = %+v, want status %q", opt, tc.wantStatus)
 			}
 			if tc.wantID == "" {
@@ -298,11 +308,17 @@ func TestAuditStreamingAndNeverInferringOptInSettings(t *testing.T) {
 			}
 
 			// Whatever the streams look like, the source IP and API request toggles
-			// have no API: they are never reported as enabled or disabled.
-			for _, name := range []string{"Audit log: include source IP addresses", "Audit log: API request events"} {
-				got := findOptional(r, name)
-				if got == nil || got.Status != "Manual check" || got.Source != "Manual" {
-					t.Errorf("%s = %+v, want a manual check", name, got)
+			// have no API: they are never reported as enabled or disabled, only
+			// listed for manual review with a link to the audit log event settings.
+			for _, id := range []string{manualSourceIP, manualAPIRequests} {
+				got := findManual(r, id)
+				if got == nil || got.URL != "https://"+tc.d.Host+"/enterprises/acme/settings/audit-log/event_settings" || got.LinkType != linkSettings {
+					t.Errorf("%s = %+v, want a manual check linked to the event settings", id, got)
+				}
+			}
+			for _, o := range r.Optional {
+				if strings.Contains(o.Name, "source IP") || strings.Contains(o.Name, "API request") {
+					t.Errorf("%q has no API and must not be an optional setting", o.Name)
 				}
 			}
 		})
@@ -310,10 +326,11 @@ func TestAuditStreamingAndNeverInferringOptInSettings(t *testing.T) {
 }
 
 func TestOnlyCloudDeploymentsListPackageFirewall(t *testing.T) {
-	if findOptional(evaluate(cloudDeployment(), baseEnterprise()), "Package firewall") == nil {
-		t.Error("package firewall must be listed as a manual check on GitHub Enterprise Cloud")
+	m := findManual(evaluate(cloudDeployment(), baseEnterprise()), manualPackageFirewall)
+	if m == nil || m.URL != "https://github.com/enterprises/acme/settings/policies/package_firewall" {
+		t.Errorf("package firewall must be a linked manual check on GitHub Enterprise Cloud: %+v", m)
 	}
-	if findOptional(evaluate(serverDeployment(), baseEnterprise()), "Package firewall") != nil {
+	if findManual(evaluate(serverDeployment(), baseEnterprise()), manualPackageFirewall) != nil {
 		t.Error("package firewall does not exist on GitHub Enterprise Server")
 	}
 }
@@ -526,8 +543,8 @@ func TestOIDCPropertyInclusionCounts(t *testing.T) {
 	if inv := findInventory(r, "OIDC custom repository property inclusions defined by organizations"); inv == nil || inv.Count != 1 {
 		t.Errorf("organization inclusions = %+v, want only the organization-sourced property", inv)
 	}
-	issuer := findOptional(r, "Actions OIDC issuer and cloud trust policies (enterprise)")
-	if issuer == nil || issuer.Status != "Manual check" || issuer.Source != "Manual" {
+	issuer := findManual(r, manualOIDCIssuer)
+	if issuer == nil || issuer.URL != "https://github.com/enterprises/acme/settings/actions/oidc-configuration" || !strings.Contains(issuer.Review, "cloud provider") {
 		t.Errorf("the issuer and trust policies have no API and must stay manual: %+v", issuer)
 	}
 
@@ -712,9 +729,10 @@ func TestLicensePolicyIsEvaluatedSeparatelyFromSeats(t *testing.T) {
 }
 
 func TestChecklistFollowsTheDeployment(t *testing.T) {
+	links := siteLinks{Host: "github.com", Enterprise: "acme"}
 	controls := func(d Deployment) string {
 		var names []string
-		for _, item := range manualChecklist(d) {
+		for _, item := range manualChecklist(d, links, nil) {
 			names = append(names, item.Control)
 		}
 		return strings.Join(names, "\n")
@@ -743,13 +761,100 @@ func TestChecklistFollowsTheDeployment(t *testing.T) {
 		t.Errorf("GHES checklist is missing the server controls:\n%s", server)
 	}
 
-	for _, item := range manualChecklist(cloudDeployment()) {
+	ids := map[string]bool{}
+	for _, entry := range manualChecklistEntries {
+		if entry.Item.ID == "" || ids[entry.Item.ID] {
+			t.Errorf("checklist IDs must be unique and set: %q", entry.Item.ID)
+		}
+		ids[entry.Item.ID] = true
+	}
+	for _, item := range manualChecklist(cloudDeployment(), links, nil) {
 		text := strings.ToLower(item.Control + " " + item.Review)
 		if strings.Contains(text, "sample") {
 			t.Errorf("the checklist must not ask for repository sampling: %q", item.Control)
 		}
-		if item.Where == "" || item.Review == "" {
+		if item.Where == "" || item.Review == "" || item.Reason == "" {
 			t.Errorf("incomplete checklist item: %+v", item)
+		}
+		for _, sentence := range strings.Split(item.Reason, ". ") {
+			if strings.Contains(item.Review, strings.TrimSuffix(sentence, ".")) {
+				t.Errorf("%s repeats its reason in the review text: %q", item.ID, sentence)
+			}
+		}
+		if (item.URL == "") != (item.LinkType == linkExternal) {
+			t.Errorf("only checks outside GitHub may have no link: %+v", item)
+		}
+	}
+}
+
+func TestManualReviewLinksAndAppendixDedupe(t *testing.T) {
+	r := evaluate(cloudDeployment(), baseEnterprise())
+	listed := map[string]bool{}
+	for _, m := range r.ManualReview {
+		listed[m.ID] = true
+		if m.Reason == "" {
+			t.Errorf("%s: a raised manual check needs a reason", m.ID)
+		}
+	}
+	for _, id := range []string{manualSourceIP, manualAPIRequests, manualPackageFirewall, manualOIDCIssuer, manualEnterpriseApps} {
+		if !listed[id] {
+			t.Errorf("%s must be under Requires manual review on GHEC", id)
+		}
+	}
+	if m := findManual(r, manualEnterpriseApps); m == nil || m.URL != "https://github.com/enterprises/acme/settings/apps" {
+		t.Errorf("enterprise apps link = %+v", m)
+	}
+	for _, item := range r.Checklist {
+		if listed[item.ID] {
+			t.Errorf("%s is listed twice (Requires manual review and Appendix A)", item.ID)
+		}
+	}
+	if len(r.Checklist) == 0 {
+		t.Error("the remaining manual controls must stay in the appendix")
+	}
+
+	// Data residency: settings links use the tenant host; the IP ranges come
+	// from the tenant's API host.
+	dr := evaluate(managedDeployment(), baseEnterprise())
+	if m := findManual(dr, manualSourceIP); m == nil || m.URL != "https://octo.ghe.com/enterprises/acme/settings/audit-log/event_settings" {
+		t.Errorf("data residency link = %+v", m)
+	}
+	for _, item := range dr.Checklist {
+		if item.ID == "github-ip-ranges" && item.URL != "https://api.octo.ghe.com/meta" {
+			t.Errorf("data residency meta link = %q", item.URL)
+		}
+	}
+
+	// GHES: appliance controls link to the Management Console.
+	server := evaluate(serverDeployment(), baseEnterprise())
+	console := 0
+	for _, item := range server.Checklist {
+		if item.LinkType == linkConsole {
+			console++
+			if item.URL != "https://ghes.example.com/setup" {
+				t.Errorf("console link = %q", item.URL)
+			}
+		}
+	}
+	if console == 0 {
+		t.Error("GHES checks must link to the Management Console")
+	}
+	if got := (siteLinks{Host: "ghes.example.com"}).metaURL(); got != "https://ghes.example.com/api/v3/meta" {
+		t.Errorf("GHES meta URL = %q", got)
+	}
+
+	// The slug is escaped in links.
+	if got := (siteLinks{Host: "github.com", Enterprise: "a b/c"}).settingsURL("security"); got != "https://github.com/enterprises/a%20b%2Fc/settings/security" {
+		t.Errorf("escaped link = %q", got)
+	}
+}
+
+func TestOptionalStatusTones(t *testing.T) {
+	for status, want := range map[string]statusTone{
+		statusEnabled: toneGood, statusNotConfigured: toneWarn, statusPartially: toneWarn, statusNotEvaluated: toneUnknown, "Other": toneNeutral,
+	} {
+		if got := optionalTone(status); got != want {
+			t.Errorf("optionalTone(%q) = %v, want %v", status, got, want)
 		}
 	}
 }
@@ -758,6 +863,7 @@ func TestReportRendering(t *testing.T) {
 	e := baseEnterprise()
 	e.Owners = loginNodes(12)
 	e.AuditStreams = okResult([]auditStream{})
+	e.IPEnabled = okResult("ENABLED")
 	o := baseOrg("alpha")
 	o.Webhooks = failResult[pageList[webhook]](errForbidden)
 	r := evaluate(cloudDeployment(), e, o)
@@ -767,13 +873,26 @@ func TestReportRendering(t *testing.T) {
 		"# GitHub policy review: acme",
 		"## Executive summary",
 		"Audit log streaming is not configured",
-		"Manual check",
+		"| Audit log streaming | 🟡 Not configured |",
+		"| IP allow list (enterprise) | 🟢 Enabled |",
+		"## Requires manual review",
+		"[https://github.com/enterprises/acme/settings/audit-log/event_settings](https://github.com/enterprises/acme/settings/audit-log/event_settings)",
 		"Appendix",
 		"Organization webhooks",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown is missing %q", want)
 		}
+	}
+	if strings.Contains(md, "Manual check") {
+		t.Error("manual checks must not appear in the optional settings table")
+	}
+	optional, manual, appendix := strings.Index(md, "## Optional"), strings.Index(md, "## Requires manual review"), strings.Index(md, "## Appendix A")
+	if !(optional < manual && manual < appendix) {
+		t.Error("Requires manual review must follow the optional settings and precede the appendix")
+	}
+	if strings.Count(md, "**Audit log: include source IP addresses (source IP disclosure)**") != 1 {
+		t.Error("a manual check must be listed once")
 	}
 	if strings.Index(md, "More than 10 owners") > strings.Index(md, "Audit log streaming is not configured") {
 		t.Error("findings of equal severity must be ordered by ID (IAM before MON)")
@@ -791,6 +910,12 @@ func TestReportRendering(t *testing.T) {
 		Summary struct {
 			Counts map[string]int `json:"findingsBySeverity"`
 		} `json:"summary"`
+		Optional []map[string]interface{} `json:"optionalSettings"`
+		Manual   []struct {
+			ID       string `json:"id"`
+			URL      string `json:"url"`
+			LinkType string `json:"linkType"`
+		} `json:"manualReview"`
 		Checklist []json.RawMessage `json:"manualReviewChecklist"`
 	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
@@ -799,11 +924,75 @@ func TestReportRendering(t *testing.T) {
 	if len(decoded.Findings) == 0 || decoded.Findings[0].Severity != "High" {
 		t.Errorf("severities must be rendered as names: %+v", decoded.Findings)
 	}
-	if decoded.Summary.Counts["High"] < 2 || len(decoded.Checklist) == 0 {
-		t.Errorf("summary or checklist missing: %+v", decoded)
+	if decoded.Summary.Counts["High"] < 2 || len(decoded.Checklist) == 0 || len(decoded.Manual) == 0 {
+		t.Errorf("summary, manual review or checklist missing: %+v", decoded)
+	}
+	for _, m := range decoded.Manual {
+		if m.ID == "" || m.LinkType == "" || (m.URL == "" && m.LinkType != linkExternal) {
+			t.Errorf("manual review entries need an id, link type and URL: %+v", m)
+		}
+	}
+	for _, o := range decoded.Optional {
+		if _, ok := o["source"]; ok {
+			t.Error("optional settings no longer carry a source")
+		}
+		if s, _ := o["status"].(string); strings.ContainsAny(s, "🟢🟡⚪\x1b") {
+			t.Errorf("JSON statuses must be plain: %q", s)
+		}
 	}
 	if r.countAtOrAbove(severityHigh) != decoded.Summary.Counts["High"]+decoded.Summary.Counts["Critical"] {
 		t.Error("countAtOrAbove disagrees with the summary")
+	}
+}
+
+func TestPDFReport(t *testing.T) {
+	e := baseEnterprise()
+	e.Owners = loginNodes(12)
+	e.AuditStreams = okResult([]auditStream{})
+	r := evaluate(cloudDeployment(), e, baseOrg("alpha"))
+	// Long, unbreakable and unsupported text must wrap or be replaced, not break the layout.
+	r.Findings = append(r.Findings, Finding{
+		ID: "TEST-LONG", Domain: domainPolicy, Severity: severityLow, Scope: "Enterprise",
+		Title:  "Ruleset 🚀 " + strings.Repeat("unbreakable-", 30),
+		Detail: strings.Repeat("A long detail sentence that wraps across lines. ", 60),
+	})
+
+	f := buildPDF(r)
+	if f.Err() {
+		t.Fatalf("PDF build failed: %v", f.Error())
+	}
+	if f.PageCount() < 5 {
+		t.Errorf("expected a multi-page report, got %d page(s)", f.PageCount())
+	}
+	data, err := RenderPDF(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.Contains(data[len(data)-32:], []byte("%%EOF")) {
+		t.Error("output is not a complete PDF")
+	}
+	if !bytes.Contains(data, []byte("(https://github.com/enterprises/acme/settings/audit-log/event_settings)")) {
+		t.Error("the manual review link must be a clickable URI annotation")
+	}
+	if !bytes.Contains(data, []byte("/Outlines")) {
+		t.Error("the PDF needs bookmarks for its sections")
+	}
+	if got := pdfSafe("ok → 🚀"); got != "ok → ?" {
+		t.Errorf("pdfSafe = %q", got)
+	}
+
+	for d, uri := range map[string]string{
+		kindGHES:   "(https://ghes.example.com/setup)",
+		kindGHECDR: "(https://octo.ghe.com/enterprises/acme/settings/audit-log/event_settings)",
+	} {
+		dep := serverDeployment()
+		if d == kindGHECDR {
+			dep = managedDeployment()
+		}
+		data, err := RenderPDF(evaluate(dep, baseEnterprise()))
+		if err != nil || !bytes.Contains(data, []byte(uri)) {
+			t.Errorf("%s PDF must link %s (error %v)", d, uri, err)
+		}
 	}
 }
 
