@@ -2,7 +2,11 @@ module github.com/CallMeGreg/gh-policy-review
 
 go 1.25.0
 
-require github.com/cli/go-gh/v2 v2.13.0
+require (
+	codeberg.org/go-pdf/fpdf v0.12.0
+	github.com/cli/go-gh/v2 v2.13.0
+	golang.org/x/image v0.40.0
+)
 
 require (
 	atomicgo.dev/cursor v0.2.0 // indirect
@@ -33,6 +37,6 @@ require (
 	github.com/thlib/go-timezone-local v0.0.0-20210907160436-ef149e42d28e // indirect
 	golang.org/x/sys v0.41.0 // indirect
 	golang.org/x/term v0.40.0 // indirect
-	golang.org/x/text v0.34.0 // indirect
+	golang.org/x/text v0.37.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

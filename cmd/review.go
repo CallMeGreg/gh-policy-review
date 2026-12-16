@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -15,6 +16,8 @@ type reviewOptions struct {
 	Enterprise     string
 	Hostname       string
 	Output         string
+	Format         string
+	FormatExplicit bool // --format was given on the command line
 	JSONOutput     string
 	Orgs           []string
 	MaxOrgs        int
@@ -31,8 +34,97 @@ func toolVersion() string {
 	return "dev"
 }
 
-func defaultOutputPath(enterprise string, now time.Time) string {
-	return fmt.Sprintf("policy-review-%s-%s.md", enterprise, now.Format("2006-01-02"))
+// Report formats.
+const (
+	formatPDF      = "pdf"
+	formatMarkdown = "markdown"
+	formatJSON     = "json"
+)
+
+func parseFormat(value string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "pdf":
+		return formatPDF, nil
+	case "markdown", "md":
+		return formatMarkdown, nil
+	case "json":
+		return formatJSON, nil
+	}
+	return "", fmt.Errorf("invalid --format %q: use pdf, markdown or json", value)
+}
+
+func formatExtension(format string) string {
+	if format == formatMarkdown {
+		return "md"
+	}
+	return format
+}
+
+func formatFromPath(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".pdf":
+		return formatPDF
+	case ".md", ".markdown":
+		return formatMarkdown
+	case ".json":
+		return formatJSON
+	}
+	return ""
+}
+
+// resolveFormat picks the report format. Without --format, a .pdf, .md or
+// .json --output file decides and PDF is the default. An explicit --format
+// must not contradict such an extension.
+func resolveFormat(value string, explicit bool, output string) (string, error) {
+	fromPath := formatFromPath(output)
+	if !explicit && fromPath != "" {
+		return fromPath, nil
+	}
+	if !explicit && strings.TrimSpace(value) == "" {
+		return formatPDF, nil
+	}
+	format, err := parseFormat(value)
+	if err != nil {
+		return "", err
+	}
+	if explicit && fromPath != "" && fromPath != format {
+		return "", fmt.Errorf("--format %s does not match the --output file %q: use a .%s file name or leave out --format", value, output, formatExtension(format))
+	}
+	return format, nil
+}
+
+func defaultOutputPath(enterprise string, now time.Time, format string) string {
+	return fmt.Sprintf("policy-review-%s-%s.%s", enterprise, now.Format("2006-01-02"), formatExtension(format))
+}
+
+// renderReport encodes the report in one of the report formats.
+func renderReport(r *Report, format string) ([]byte, error) {
+	switch format {
+	case formatPDF:
+		return RenderPDF(r)
+	case formatJSON:
+		return RenderJSON(r)
+	}
+	return []byte(RenderMarkdown(r)), nil
+}
+
+func formatLabel(format string) string {
+	switch format {
+	case formatPDF:
+		return "PDF"
+	case formatJSON:
+		return "JSON"
+	}
+	return "Markdown"
+}
+
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return absA == absB
 }
 
 // runReview collects, evaluates and reports. Errors are returned to Root.
@@ -57,6 +149,10 @@ func runReview(opts reviewOptions) error {
 	if err != nil {
 		return err
 	}
+	format, err := resolveFormat(opts.Format, opts.FormatExplicit, opts.Output)
+	if err != nil {
+		return err
+	}
 
 	client, err := NewClient(host)
 	if err != nil {
@@ -65,7 +161,7 @@ func runReview(opts reviewOptions) error {
 	now := time.Now()
 	output := opts.Output
 	if output == "" {
-		output = defaultOutputPath(opts.Enterprise, now)
+		output = defaultOutputPath(opts.Enterprise, now, format)
 	}
 
 	deployment := detectDeployment(client, host, opts.Enterprise, override)
@@ -123,11 +219,15 @@ func runReview(opts reviewOptions) error {
 			"Enterprise Managed Users could not be detected; the review assumed standard identities. Re-run with --deployment ghec-emu if the enterprise uses managed users.")
 	}
 
-	markdown := RenderMarkdown(report)
-	if err := WriteReportFile(output, []byte(markdown)); err != nil {
+	data, err := renderReport(report, format)
+	if err != nil {
 		return err
 	}
-	if opts.JSONOutput != "" {
+	if err := WriteReportFile(output, data); err != nil {
+		return err
+	}
+	sidecar := opts.JSONOutput != "" && !(format == formatJSON && samePath(opts.JSONOutput, output))
+	if sidecar {
 		data, err := RenderJSON(report)
 		if err != nil {
 			return err
@@ -140,8 +240,8 @@ func runReview(opts reviewOptions) error {
 	if err := PrintTerminalSummary(report, 15); err != nil {
 		return err
 	}
-	PrintSuccess("Report written to %s", output)
-	if opts.JSONOutput != "" {
+	PrintSuccess("%s report written to %s", formatLabel(format), output)
+	if sidecar {
 		PrintSuccess("JSON written to %s", opts.JSONOutput)
 	}
 	if failOn > severityNone {

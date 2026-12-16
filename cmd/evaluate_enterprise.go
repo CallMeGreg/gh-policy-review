@@ -126,8 +126,7 @@ func (b *builder) evalEnterpriseIdentity() {
 	b.evalIPAllowList()
 	b.evalDomains()
 	if d.isCloud() {
-		b.optional("Enterprise-owned GitHub Apps and OAuth apps", "Manual check", "Manual",
-			"Not listed: the enterprise apps endpoints need a GitHub App token. App counts in this report are installations in the reviewed organizations, regardless of who owns the app.")
+		b.manual(manualEnterpriseApps, "")
 	}
 
 	if e.EnterpriseRoles.ok() {
@@ -211,7 +210,7 @@ func (b *builder) evalSSO() {
 			Domain: domainIdentity, Policy: "SAML single sign-on", Enterprise: "Configured at the enterprise: " + idp,
 			Enforced: true, Orgs: orgSummary, Status: "Review",
 		})
-		b.optional("Enterprise SAML enforcement", "Manual check", "Manual", "The API shows that an identity provider is configured but not whether SAML is enforced; confirm in Enterprise settings → Authentication security.")
+		b.manual(manualSAMLEnforcement, "An identity provider is configured ("+idp+"), but the API does not show whether SAML is enforced.")
 	case !e.SAML.ok():
 		b.gap("Enterprise SAML single sign-on", "", e.SAML.Err)
 		b.row(PolicyRow{Domain: domainIdentity, Policy: "SAML single sign-on", Enterprise: "Unknown", Status: "Not evaluated"})
@@ -271,17 +270,17 @@ func (b *builder) evalSCIM() {
 		}
 		b.gap("SCIM provisioning", "", e.SCIM.Err)
 		if d.EMU {
-			b.optional("SCIM provisioning", "Manual check", "Manual", "The SCIM API could not be read; confirm provisioning in your identity provider.")
+			b.manual(manualSCIMHealth, "The SCIM API could not be read ("+describeError(e.SCIM.Err)+"); confirm provisioning in your identity provider.")
 		}
 		return
 	}
 	n := e.SCIM.Value.TotalResults
 	b.inv(domainIdentity, "SCIM provisioned users", "Enterprise", n, "")
 	if n > 0 {
-		b.optional("SCIM provisioning", "Enabled", "API", fmt.Sprintf("%d user(s) provisioned", n))
+		b.optional("SCIM provisioning", statusEnabled, fmt.Sprintf("%d user(s) provisioned", n))
 		return
 	}
-	b.optional("SCIM provisioning", "Not configured", "API", "No SCIM provisioned users were returned")
+	b.optional("SCIM provisioning", statusNotConfigured, "No SCIM provisioned users were returned")
 	if d.EMU {
 		b.add(Finding{
 			ID: "IAM-SCIM-NONE", Domain: domainIdentity, Severity: severityMedium,
@@ -295,7 +294,7 @@ func (b *builder) evalIPAllowList() {
 	e := b.ent
 	if !e.IPEnabled.ok() {
 		b.gap("IP allow list", "", e.IPEnabled.Err)
-		b.optional("IP allow list", "Not evaluated", "API", describeError(e.IPEnabled.Err))
+		b.optional("IP allow list", statusNotEvaluated, describeError(e.IPEnabled.Err))
 		return
 	}
 	enabled := e.IPEnabled.Value == "ENABLED"
@@ -317,10 +316,10 @@ func (b *builder) evalIPAllowList() {
 		b.gap("IP allow list entries", "", e.IPEntries.Err)
 	}
 
-	status := "Enabled"
+	status := statusEnabled
 	detail := fmt.Sprintf("%d entries (%d active)", entries, active)
 	if !enabled {
-		status, detail = "Not configured", "The enterprise IP allow list is disabled"
+		status, detail = statusNotConfigured, "The enterprise IP allow list is disabled"
 	}
 	if e.IPApps.ok() {
 		detail += "; allow list for installed GitHub Apps: " + strings.ToLower(e.IPApps.Value)
@@ -328,7 +327,7 @@ func (b *builder) evalIPAllowList() {
 	if e.IPUser.ok() && b.d.managedUsers() {
 		detail += "; user-level enforcement: " + strings.ToLower(e.IPUser.Value)
 	}
-	b.optional("IP allow list (enterprise)", status, "API", detail)
+	b.optional("IP allow list (enterprise)", status, detail)
 
 	policyStatus := "OK"
 	if !enabled {
@@ -372,9 +371,9 @@ func (b *builder) evalDomains() {
 		return
 	}
 	enabled := e.Notify.Value == "ENABLED"
-	status := "Enabled"
+	status := statusEnabled
 	if !enabled {
-		status = "Not configured"
+		status = statusNotConfigured
 		if !b.orgsReviewed() {
 			b.add(Finding{
 				ID: "POL-NOTIFICATION-RESTRICTION", Domain: domainPolicy, Severity: severityLow,
@@ -383,7 +382,7 @@ func (b *builder) evalDomains() {
 			})
 		}
 	}
-	b.optional("Restrict email notifications to verified domains (enterprise)", status, "API", "")
+	b.optional("Restrict email notifications to verified domains (enterprise)", status, "")
 }
 
 // -----------------------------------------------------------------------------
@@ -556,12 +555,10 @@ func (b *builder) evalEnterpriseMonitoring() {
 	e, d := b.ent, b.d
 	b.evalAuditStreams()
 
-	b.optional("Audit log: include source IP addresses", "Manual check", "Manual",
-		"No REST or GraphQL API exposes this setting. Check Enterprise settings → Audit log → Settings → \"Enable source IP disclosure\".")
-	b.optional("Audit log: API request events", "Manual check", "Manual",
-		"No API exposes this setting. API request events are only delivered to audit log streams, so their absence in the log is not evidence that the setting is off.")
+	b.manual(manualSourceIP, "")
+	b.manual(manualAPIRequests, "")
 	if d.isCloud() {
-		b.optional("Package firewall", "Manual check", "Manual", "No API is documented for the package firewall; check Enterprise settings → Policies.")
+		b.manual(manualPackageFirewall, "")
 	}
 
 	if d.isCloud() {
@@ -584,7 +581,7 @@ func (b *builder) evalAuditStreams() {
 	e, d := b.ent, b.d
 	if !e.AuditStreams.ok() {
 		b.gap("Audit log streaming", "", e.AuditStreams.Err)
-		b.optional("Audit log streaming", "Not evaluated", "API", describeError(e.AuditStreams.Err))
+		b.optional("Audit log streaming", statusNotEvaluated, describeError(e.AuditStreams.Err))
 		return
 	}
 	streams := e.AuditStreams.Value
@@ -610,7 +607,7 @@ func (b *builder) evalAuditStreams() {
 	}
 	switch {
 	case len(streams) == 0:
-		b.optional("Audit log streaming", "Not configured", "API", "No stream configured."+manualNote)
+		b.optional("Audit log streaming", statusNotConfigured, "No stream configured."+manualNote)
 		b.add(Finding{
 			ID: "MON-AUDIT-STREAM-NONE", Domain: domainMonitoring, Severity: none,
 			Title:          "Audit log streaming is not configured",
@@ -618,7 +615,7 @@ func (b *builder) evalAuditStreams() {
 			Recommendation: "Stream the audit log to a SIEM or storage account you control and monitor it for alerts.",
 		})
 	case healthy == 0:
-		b.optional("Audit log streaming", "Not configured", "API", fmt.Sprintf("%d stream(s), all paused or disabled", len(streams)))
+		b.optional("Audit log streaming", statusNotConfigured, fmt.Sprintf("%d stream(s), all paused or disabled", len(streams)))
 		b.add(Finding{
 			ID: "MON-AUDIT-STREAM-PAUSED", Domain: domainMonitoring, Severity: severityHigh,
 			Title:          "All audit log streams are paused or disabled",
@@ -626,7 +623,7 @@ func (b *builder) evalAuditStreams() {
 			Recommendation: "Resume or re-enable the stream and alert when streaming health changes.",
 		})
 	case healthy < len(streams):
-		b.optional("Audit log streaming", "Partially", "API", fmt.Sprintf("%d of %d streams active (%s)", healthy, len(streams), strings.Join(typeList, ", ")))
+		b.optional("Audit log streaming", statusPartially, fmt.Sprintf("%d of %d streams active (%s)", healthy, len(streams), strings.Join(typeList, ", ")))
 		b.add(Finding{
 			ID: "MON-AUDIT-STREAM-PAUSED", Domain: domainMonitoring, Severity: severityMedium,
 			Title:          "Some audit log streams are paused or disabled",
@@ -634,7 +631,7 @@ func (b *builder) evalAuditStreams() {
 			Recommendation: "Resume or remove paused streams.",
 		})
 	default:
-		b.optional("Audit log streaming", "Enabled", "API", fmt.Sprintf("%d active stream(s): %s", healthy, strings.Join(typeList, ", ")))
+		b.optional("Audit log streaming", statusEnabled, fmt.Sprintf("%d active stream(s): %s", healthy, strings.Join(typeList, ", ")))
 	}
 }
 
@@ -689,14 +686,14 @@ func (b *builder) evalLicenses() {
 	}
 	if !e.LicensePolicy.ok() {
 		b.gap("License compliance policy", "", e.LicensePolicy.Err)
-		b.optional("License compliance policy", "Not evaluated", "API", describeError(e.LicensePolicy.Err))
+		b.optional("License compliance policy", statusNotEvaluated, describeError(e.LicensePolicy.Err))
 		return
 	}
 	p := e.LicensePolicy.Value
 	allowed, exceptions := len(p.Licenses.Allowed), len(p.Packages)
 	b.inv(domainMonitoring, "License compliance policy: allowed licenses", "Enterprise", allowed, fmt.Sprintf("%d package exceptions", exceptions))
 	if allowed == 0 && exceptions == 0 {
-		b.optional("License compliance policy", "Not configured", "API", "The default license policy has no allowed licenses or package exceptions")
+		b.optional("License compliance policy", statusNotConfigured, "The default license policy has no allowed licenses or package exceptions")
 		b.add(Finding{
 			ID: "MON-LICENSE-POLICY-EMPTY", Domain: domainMonitoring, Severity: severityLow,
 			Title:          "The enterprise license compliance policy is empty",
@@ -704,5 +701,5 @@ func (b *builder) evalLicenses() {
 		})
 		return
 	}
-	b.optional("License compliance policy", "Enabled", "API", fmt.Sprintf("%d allowed licenses, %d package exceptions", allowed, exceptions))
+	b.optional("License compliance policy", statusEnabled, fmt.Sprintf("%d allowed licenses, %d package exceptions", allowed, exceptions))
 }

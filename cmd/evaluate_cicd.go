@@ -294,16 +294,15 @@ func (b *builder) evalEnterpriseActions() {
 			names = append(names, p.CustomPropertyName)
 		}
 		b.inv(domainCICD, "OIDC custom repository property inclusions (enterprise level)", "Enterprise", len(names), joinLimited(names, 10))
-		status, detail := "Enabled", fmt.Sprintf("%d repository custom propert(ies) included in OIDC tokens: %s", len(names), joinLimited(names, 10))
+		status, detail := statusEnabled, fmt.Sprintf("%d repository custom propert(ies) included in OIDC tokens: %s", len(names), joinLimited(names, 10))
 		if len(names) == 0 {
-			status, detail = "Not configured", "No repository custom properties are added to OIDC tokens at the enterprise level"
+			status, detail = statusNotConfigured, "No repository custom properties are added to OIDC tokens at the enterprise level"
 		}
-		b.optional("Actions OIDC custom property claims (enterprise)", status, "API", detail)
+		b.optional("Actions OIDC custom property claims (enterprise)", status, detail)
 	} else {
 		b.gap("OIDC custom property inclusions (enterprise)", "", e.OIDCProperties.Err)
 	}
-	b.optional("Actions OIDC issuer and cloud trust policies (enterprise)", "Manual check", "Manual",
-		"The enterprise issuer setting is write-only in the API and trust policies live in your cloud provider, so neither can be read. Organization subject claim templates and custom property inclusions are evaluated through the API.")
+	b.manual(manualOIDCIssuer, "")
 }
 
 func yesNo(v bool) string {
@@ -451,10 +450,10 @@ func (b *builder) evalEnterpriseRunners() {
 	}
 	if e.NetworkConfigs.ok() {
 		b.inv(domainNetwork, "Hosted compute network configurations", "Enterprise", stats.Network, "Private networking (Azure virtual networks) for hosted runners")
-		status, detail := "Enabled", fmt.Sprintf("%d network configuration(s)", stats.Network)
+		status, detail := statusEnabled, fmt.Sprintf("%d network configuration(s)", stats.Network)
 		if stats.Network == 0 {
-			status, detail = "Not configured", "No hosted compute network configurations at the enterprise"
+			status, detail = statusNotConfigured, "No hosted compute network configurations at the enterprise"
 		}
-		b.optional("Private networking for GitHub-hosted runners (enterprise)", status, "API", detail)
+		b.optional("Private networking for GitHub-hosted runners (enterprise)", status, detail)
 	}
 }

@@ -112,12 +112,42 @@ type PolicyRow struct {
 	Status     string `json:"status"` // OK, Review, Gap, N/A or Not evaluated
 }
 
-// OptionalSetting reports an opt-in monitoring control.
+// OptionalSetting reports an opt-in control that was read through the API.
+// Settings without an API are listed as ManualCheck items instead.
 type OptionalSetting struct {
 	Name   string `json:"name"`
-	Status string `json:"status"` // Enabled, Not configured, Partially, Manual check, Not evaluated
-	Source string `json:"source"` // API or Manual
+	Status string `json:"status"` // Enabled, Not configured, Partially or Not evaluated
 	Detail string `json:"detail,omitempty"`
+}
+
+// Optional setting statuses.
+const (
+	statusEnabled       = "Enabled"
+	statusNotConfigured = "Not configured"
+	statusPartially     = "Partially"
+	statusNotEvaluated  = "Not evaluated"
+)
+
+// statusTone groups optional setting statuses for color coding.
+type statusTone int
+
+const (
+	toneNeutral statusTone = iota
+	toneGood               // green
+	toneWarn               // yellow
+	toneUnknown            // gray
+)
+
+func optionalTone(status string) statusTone {
+	switch status {
+	case statusEnabled:
+		return toneGood
+	case statusNotConfigured, statusPartially:
+		return toneWarn
+	case statusNotEvaluated:
+		return toneUnknown
+	}
+	return toneNeutral
 }
 
 // NotEvaluated records a check that could not run, and why.
@@ -129,13 +159,27 @@ type NotEvaluated struct {
 	OrgCount int      `json:"organizationCount,omitempty"`
 }
 
-// ChecklistItem is a control without a REST or GraphQL API.
-type ChecklistItem struct {
-	Domain   Domain `json:"domain"`
-	Control  string `json:"control"`
-	Where    string `json:"where"`
-	Review   string `json:"review"`
-	AppliesT string `json:"appliesTo"`
+// Link types of a ManualCheck.
+const (
+	linkSettings = "settings" // the exact enterprise settings page
+	linkOverview = "overview" // the enterprise overview; follow Where from there
+	linkConsole  = "console"  // the GitHub Enterprise Server Management Console
+	linkAPI      = "api"      // a public API endpoint
+	linkExternal = "external" // outside GitHub, so there is no link
+)
+
+// ManualCheck is a control that has to be confirmed by hand because no REST or
+// GraphQL API exposes it.
+type ManualCheck struct {
+	ID        string `json:"id"`
+	Domain    Domain `json:"domain"`
+	Control   string `json:"control"`
+	Reason    string `json:"reason,omitempty"` // why this review could not read it
+	Where     string `json:"where"`
+	URL       string `json:"url,omitempty"`
+	LinkType  string `json:"linkType"`
+	Review    string `json:"review"`
+	AppliesTo string `json:"appliesTo"`
 }
 
 // RulesetSummary describes one enterprise or organization ruleset.
@@ -202,10 +246,11 @@ type Report struct {
 	Inventory     []InventoryItem   `json:"inventory"`
 	Policies      []PolicyRow       `json:"policies"`
 	Optional      []OptionalSetting `json:"optionalSettings"`
+	ManualReview  []ManualCheck     `json:"manualReview"`
 	Rulesets      RulesetReport     `json:"rulesets"`
 	Organizations []OrgScorecard    `json:"organizationScorecards"`
 	NotEvaluated  []NotEvaluated    `json:"notEvaluated"`
-	Checklist     []ChecklistItem   `json:"manualReviewChecklist"`
+	Checklist     []ManualCheck     `json:"manualReviewChecklist"`
 }
 
 // countAtOrAbove returns how many findings are at least as severe as min.

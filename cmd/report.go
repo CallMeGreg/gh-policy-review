@@ -116,6 +116,7 @@ func RenderMarkdown(r *Report) string {
 	renderPolicyMatrix(&sb, r)
 	renderInventory(&sb, r)
 	renderOptional(&sb, r)
+	renderManualReview(&sb, r)
 	renderRulesets(&sb, r)
 	renderScorecards(&sb, r)
 	renderNotEvaluated(&sb, r)
@@ -199,12 +200,72 @@ func renderInventory(sb *strings.Builder, r *Report) {
 
 func renderOptional(sb *strings.Builder, r *Report) {
 	sb.WriteString("## Optional monitoring and security settings\n\n")
-	sb.WriteString("\"Manual check\" means no REST or GraphQL API exposes the setting; it is never guessed from other data.\n\n")
+	sb.WriteString("These opt-in settings were read through the API. 🟢 Enabled · 🟡 Not configured or partially enabled · ⚪ Not evaluated. ")
+	sb.WriteString("Settings that no API exposes are listed under [Requires manual review](#requires-manual-review) instead.\n\n")
+	if len(r.Optional) == 0 {
+		sb.WriteString("No optional settings could be read.\n\n")
+		return
+	}
 	var rows [][]string
 	for _, o := range r.Optional {
-		rows = append(rows, []string{o.Name, o.Status, o.Source, o.Detail})
+		rows = append(rows, []string{o.Name, mdStatus(o.Status), o.Detail})
 	}
-	mdTable(sb, []string{"Setting", "Status", "Source", "Detail"}, rows)
+	mdTable(sb, []string{"Setting", "Status", "Detail"}, rows)
+}
+
+func mdStatus(status string) string {
+	switch optionalTone(status) {
+	case toneGood:
+		return "🟢 " + status
+	case toneWarn:
+		return "🟡 " + status
+	case toneUnknown:
+		return "⚪ " + status
+	}
+	return status
+}
+
+// linkHint explains a ManualCheck link that is not the exact settings page.
+func (m ManualCheck) linkHint() string {
+	switch m.LinkType {
+	case linkOverview:
+		return "enterprise overview; follow the path in Where"
+	case linkConsole:
+		return "Management Console"
+	case linkAPI:
+		return "GitHub meta API"
+	case linkExternal:
+		return "outside GitHub, no link"
+	}
+	return ""
+}
+
+func mdManualLink(m ManualCheck) string {
+	if m.URL == "" {
+		return "None (outside GitHub)"
+	}
+	link := fmt.Sprintf("[%s](%s)", m.URL, m.URL)
+	if hint := m.linkHint(); hint != "" {
+		link += " (" + hint + ")"
+	}
+	return link
+}
+
+func renderManualReview(sb *strings.Builder, r *Report) {
+	sb.WriteString("## Requires manual review\n\n")
+	if len(r.ManualReview) == 0 {
+		sb.WriteString("No settings needed a manual check.\n\n")
+		return
+	}
+	sb.WriteString("No REST or GraphQL API exposes these settings, so this review cannot read them and never guesses their state. Confirm each one on the linked page.\n\n")
+	for _, m := range r.ManualReview {
+		fmt.Fprintf(sb, "- [ ] **%s**  \n", m.Control)
+		if m.Reason != "" {
+			fmt.Fprintf(sb, "  *Why:* %s  \n", m.Reason)
+		}
+		fmt.Fprintf(sb, "  *Where:* %s  \n  *Link:* %s  \n  *Review:* %s\n", m.Where, mdManualLink(m), m.Review)
+	}
+	sb.WriteString("\n")
 }
 
 func renderRulesets(sb *strings.Builder, r *Report) {
@@ -292,27 +353,41 @@ func renderNotEvaluated(sb *strings.Builder, r *Report) {
 	mdTable(sb, []string{"Check", "Scope", "Reason"}, rows)
 }
 
+// accessUsedText describes the token access the review uses (Appendix B).
+const accessUsedText = "The review only reads data (GraphQL queries and REST GET requests). Typical token scopes: read:enterprise (enterprise GraphQL), admin:enterprise (enterprise Actions policies), manage_runners:enterprise, read:audit_log (audit log streams), scim:enterprise, read:org, admin:org (organization rulesets, IP allow lists), manage_runners:org, admin:org_hook, and read:network_configurations. The authenticated user must be an enterprise owner for enterprise settings."
+
+const appendixIntro = "Controls below have no REST or GraphQL API (or no documented one), so they cannot be assessed automatically. Items already listed under Requires manual review are not repeated here."
+
+func checklistByDomain(items []ManualCheck, domain Domain) []ManualCheck {
+	var out []ManualCheck
+	for _, item := range items {
+		if item.Domain == domain {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func renderAppendix(sb *strings.Builder, r *Report) {
 	sb.WriteString("## Appendix A: manual review checklist\n\n")
-	sb.WriteString("Controls below have no REST or GraphQL API (or no documented one), so they cannot be assessed automatically.\n\n")
+	sb.WriteString(strings.Replace(appendixIntro, "Requires manual review", "[Requires manual review](#requires-manual-review)", 1) + "\n\n")
 	for _, domain := range allDomains {
-		var items []ChecklistItem
-		for _, item := range r.Checklist {
-			if item.Domain == domain {
-				items = append(items, item)
-			}
-		}
+		items := checklistByDomain(r.Checklist, domain)
 		if len(items) == 0 {
 			continue
 		}
 		fmt.Fprintf(sb, "### %s\n\n", domain)
 		for _, item := range items {
-			fmt.Fprintf(sb, "- [ ] **%s** (%s)  \n  *Where:* %s  \n  *Review:* %s\n", item.Control, item.AppliesT, item.Where, item.Review)
+			fmt.Fprintf(sb, "- [ ] **%s** (%s)  \n", item.Control, item.AppliesTo)
+			if item.Reason != "" {
+				fmt.Fprintf(sb, "  *Why:* %s  \n", item.Reason)
+			}
+			fmt.Fprintf(sb, "  *Where:* %s  \n  *Link:* %s  \n  *Review:* %s\n", item.Where, mdManualLink(item), item.Review)
 		}
 		sb.WriteString("\n")
 	}
 	sb.WriteString("## Appendix B: access used\n\n")
-	sb.WriteString("The review only reads data (GraphQL queries and REST GET requests). Typical token scopes: `read:enterprise` (enterprise GraphQL), `admin:enterprise` (enterprise Actions policies), `manage_runners:enterprise`, `read:audit_log` (audit log streams), `scim:enterprise`, `read:org`, `admin:org` (organization rulesets, IP allow lists), `manage_runners:org`, `admin:org_hook`, and `read:network_configurations`. The authenticated user must be an enterprise owner for enterprise settings.\n\n")
+	sb.WriteString(accessUsedText + "\n\n")
 	if len(r.Metadata.TokenScopes) > 0 {
 		fmt.Fprintf(sb, "Scopes reported for the token used: %s.\n", strings.Join(r.Metadata.TokenScopes, ", "))
 	}
@@ -337,6 +412,18 @@ func severityColor(sev Severity) pterm.Color {
 }
 
 func colorSeverity(sev Severity) string { return severityColor(sev).Sprint(sev.String()) }
+
+func colorStatus(status string) string {
+	switch optionalTone(status) {
+	case toneGood:
+		return pterm.FgGreen.Sprint(status)
+	case toneWarn:
+		return pterm.FgYellow.Sprint(status)
+	case toneUnknown:
+		return pterm.FgGray.Sprint(status)
+	}
+	return status
+}
 
 // PrintTerminalSummary shows the most important results in the terminal.
 func PrintTerminalSummary(r *Report, maxFindings int) error {
@@ -370,13 +457,31 @@ func PrintTerminalSummary(r *Report, maxFindings int) error {
 
 	var optional [][]string
 	for _, o := range r.Optional {
-		optional = append(optional, []string{o.Name, o.Status})
+		optional = append(optional, []string{o.Name, colorStatus(o.Status)})
 	}
 	if len(optional) > 0 {
 		pterm.DefaultSection.Println("Optional settings")
 		if err := RenderTable([]string{"Setting", "Status"}, optional); err != nil {
 			return fmt.Errorf("rendering the optional settings: %w", err)
 		}
+	}
+
+	var manual [][]string
+	for _, m := range r.ManualReview {
+		link := m.URL
+		if link == "" {
+			link = "Outside GitHub: " + m.Where
+		}
+		manual = append(manual, []string{truncate(m.Control, 60), link})
+	}
+	if len(manual) > 0 {
+		pterm.DefaultSection.Println("Requires manual review")
+		if err := RenderTable([]string{"Setting", "Confirm at"}, manual); err != nil {
+			return fmt.Errorf("rendering the manual review list: %w", err)
+		}
+	}
+	if n := len(r.Checklist); n > 0 {
+		PrintInfo("%d more control(s) to review by hand are listed in Appendix A of the report.", n)
 	}
 
 	if len(r.NotEvaluated) > 0 {

@@ -30,19 +30,23 @@ type builder struct {
 	card       map[string]*OrgScorecard
 	totals     map[string]*InventoryItem
 	totalOrder []string
+	links      siteLinks
+	manualSeen map[string]bool
 }
 
 func newBuilder(d Deployment, opts collectOptions, ent *enterpriseData, orgs []*orgData) *builder {
 	return &builder{
-		d:      d,
-		opts:   opts,
-		ent:    ent,
-		orgs:   orgs,
-		report: &Report{},
-		aggs:   map[string]*aggregated{},
-		gaps:   map[string]*NotEvaluated{},
-		card:   map[string]*OrgScorecard{},
-		totals: map[string]*InventoryItem{},
+		d:          d,
+		opts:       opts,
+		ent:        ent,
+		orgs:       orgs,
+		report:     &Report{},
+		aggs:       map[string]*aggregated{},
+		gaps:       map[string]*NotEvaluated{},
+		card:       map[string]*OrgScorecard{},
+		totals:     map[string]*InventoryItem{},
+		links:      siteLinks{Host: opts.Hostname, Enterprise: opts.Enterprise},
+		manualSeen: map[string]bool{},
 	}
 }
 
@@ -78,8 +82,23 @@ func (b *builder) inv(domain Domain, name, scope string, count int, detail strin
 
 func (b *builder) row(r PolicyRow) { b.report.Policies = append(b.report.Policies, r) }
 
-func (b *builder) optional(name, status, source, detail string) {
-	b.report.Optional = append(b.report.Optional, OptionalSetting{Name: name, Status: status, Source: source, Detail: detail})
+func (b *builder) optional(name, status, detail string) {
+	b.report.Optional = append(b.report.Optional, OptionalSetting{Name: name, Status: status, Detail: detail})
+}
+
+// manual lists a setting no API exposes under "Requires manual review", with a
+// link to where it is confirmed. An empty reason keeps the default explanation.
+func (b *builder) manual(id, reason string) {
+	entry, ok := checklistEntryByID(id)
+	if !ok || b.manualSeen[id] {
+		return
+	}
+	item := entry.resolve(b.links)
+	if reason != "" {
+		item.Reason = reason
+	}
+	b.report.ManualReview = append(b.report.ManualReview, item)
+	b.manualSeen[id] = true
 }
 
 // gap records a check that could not run. Failures that only mean "this does
@@ -168,7 +187,7 @@ func (b *builder) finish() *Report {
 		}
 		r.Organizations = append(r.Organizations, *org)
 	}
-	r.Checklist = manualChecklist(b.d)
+	r.Checklist = manualChecklist(b.d, b.links, b.manualSeen)
 	return r
 }
 
