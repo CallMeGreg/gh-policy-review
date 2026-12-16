@@ -103,7 +103,7 @@ const (
 	pdfSecFindings     = "Findings"
 	pdfSecPolicies     = "Policy matrix"
 	pdfSecInventory    = "Inventory"
-	pdfSecOptional     = "Optional monitoring and security settings"
+	pdfSecOptional     = "Optional settings"
 	pdfSecManual       = "Requires manual review"
 	pdfSecRulesets     = "Rulesets and repository coverage"
 	pdfSecScorecards   = "Organization scorecards"
@@ -355,9 +355,8 @@ const (
 	pdfTablePad  = 1.2
 )
 
-// table draws rows that wrap inside their cells. Rows never split across
-// pages, the header repeats on each page, and a row taller than a page is cut
-// with an ellipsis.
+// table keeps ordinary rows together and continues oversized rows under a
+// repeated header without losing the tail of a long cell.
 func (p *pdfDoc) table(cols []pdfCol, rows [][]pdfCell) {
 	f := p.f
 	total := 0.0
@@ -394,38 +393,8 @@ func (p *pdfDoc) table(cols []pdfCol, rows [][]pdfCell) {
 		f.SetXY(p.left, y+headerH)
 	}
 
-	p.ensure(headerH + pdfTableLine + 2*pdfTablePad)
-	drawHeader()
-	for r, row := range rows {
-		cellLines := make([][]string, len(cols))
-		n := 1
-		for i := range cols {
-			c := pdfCell{}
-			if i < len(row) {
-				c = row[i]
-			}
-			style := ""
-			if c.Bold {
-				style = "B"
-			}
-			cellLines[i] = p.split(c.Text, style, pdfTableSize, widths[i])
-			n = max(n, len(cellLines[i]))
-		}
-		h := float64(n)*pdfTableLine + 2*pdfTablePad
-		if f.GetY()+h > p.bottom {
-			p.newPage()
-			drawHeader()
-		}
-		if avail := p.bottom - f.GetY(); h > avail {
-			keep := max(1, int((avail-2*pdfTablePad)/pdfTableLine))
-			for i := range cellLines {
-				if len(cellLines[i]) > keep {
-					cellLines[i] = append(cellLines[i][:keep-1:keep-1], cellLines[i][keep-1]+" …")
-				}
-			}
-			h = float64(keep)*pdfTableLine + 2*pdfTablePad
-		}
-
+	drawRow := func(r int, row []pdfCell, cellLines [][]string, start, end int) {
+		h := float64(end-start)*pdfTableLine + 2*pdfTablePad
 		y := f.GetY()
 		x := p.left
 		for i := range cols {
@@ -452,13 +421,41 @@ func (p *pdfDoc) table(cols []pdfCol, rows [][]pdfCell) {
 				style = "B"
 			}
 			p.font(style, pdfTableSize, color)
-			for k, line := range cellLines[i] {
-				f.SetXY(x, y+pdfTablePad+float64(k)*pdfTableLine)
-				f.CellFormat(widths[i], pdfTableLine, line, "", 0, align(cols[i].Align), false, 0, "")
+			for k := start; k < min(end, len(cellLines[i])); k++ {
+				f.SetXY(x, y+pdfTablePad+float64(k-start)*pdfTableLine)
+				f.CellFormat(widths[i], pdfTableLine, cellLines[i][k], "", 0, align(cols[i].Align), false, 0, "")
 			}
 			x += widths[i]
 		}
 		f.SetXY(p.left, y+h)
+	}
+
+	pageLines := max(1, int((p.bottom-p.top-headerH-2*pdfTablePad)/pdfTableLine))
+	p.ensure(headerH + pdfTableLine + 2*pdfTablePad)
+	drawHeader()
+	for r, row := range rows {
+		cellLines := make([][]string, len(cols))
+		n := 1
+		for i := range min(len(row), len(cols)) {
+			c := row[i]
+			style := ""
+			if c.Bold {
+				style = "B"
+			}
+			cellLines[i] = p.split(c.Text, style, pdfTableSize, widths[i])
+			n = max(n, len(cellLines[i]))
+		}
+		for start := 0; start < n; {
+			room := int((p.bottom - f.GetY() - 2*pdfTablePad) / pdfTableLine)
+			if room < 1 || (start == 0 && n > room && n <= pageLines) {
+				p.newPage()
+				drawHeader()
+				room = pageLines
+			}
+			end := min(start+room, n)
+			drawRow(r, row, cellLines, start, end)
+			start = end
+		}
 	}
 	f.Ln(4)
 }
@@ -606,7 +603,7 @@ func (p *pdfDoc) summary() {
 		p.ensure(6)
 		p.font("U", 9, pdfLink)
 		f.SetX(p.left)
-		f.CellFormat(p.width, 5, fmt.Sprintf("%d setting(s) have no API and require manual review; see %s.", n, pdfSecManual), "", 1, "L", false, p.links[pdfSecManual], "")
+		f.CellFormat(p.width, 5, fmt.Sprintf("%d setting(s) need confirmation; see %s.", n, pdfSecManual), "", 1, "L", false, p.links[pdfSecManual], "")
 	}
 }
 
@@ -787,7 +784,7 @@ func (p *pdfDoc) manualReview() {
 		p.paragraph("No settings needed a manual check.")
 		return
 	}
-	p.paragraph("No REST or GraphQL API exposes these settings, so this review cannot read them and never guesses their state. Confirm each one on the linked page.")
+	p.paragraph(manualReviewIntro)
 	for _, m := range p.r.ManualReview {
 		p.manualItem(m, false)
 	}

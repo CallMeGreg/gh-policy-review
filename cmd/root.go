@@ -69,7 +69,7 @@ func _root() error {
 	flags.StringVarP(&review.Hostname, "hostname", "u", "github.com", "GitHub host or URL: github.com, <tenant>.ghe.com (data residency) or a GitHub Enterprise Server hostname")
 	flags.StringVarP(&review.Format, "format", "f", formatPDF, "Report format: pdf, markdown or json")
 	flags.StringVarP(&review.Output, "output", "o", "", "Path of the report file (default policy-review-<enterprise>-<date>.pdf, .md or .json to match --format)")
-	flags.StringVar(&review.JSONOutput, "json", "", "Also write the report as JSON to this path, whatever --format is")
+	flags.StringVar(&review.JSONOutput, "json", "", "Also write a JSON copy; use a separate path from the PDF or Markdown report")
 	flags.StringSliceVar(&review.Orgs, "orgs", nil, "Review only these organizations (comma separated logins)")
 	flags.IntVar(&review.MaxOrgs, "max-orgs", 0, "Review at most this many organizations (0 means all)")
 	flags.BoolVar(&review.EnterpriseOnly, "enterprise-only", false, "Skip the per-organization review")

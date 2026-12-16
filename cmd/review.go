@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -124,7 +125,34 @@ func samePath(a, b string) bool {
 	if errA != nil || errB != nil {
 		return filepath.Clean(a) == filepath.Clean(b)
 	}
-	return absA == absB
+	if absA == absB {
+		return true
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	if errA == nil && errB == nil {
+		return os.SameFile(infoA, infoB)
+	}
+	// The files may not exist yet, but their parent directories can be aliases.
+	if filepath.Base(absA) != filepath.Base(absB) {
+		return false
+	}
+	dirA, errA := os.Stat(filepath.Dir(absA))
+	dirB, errB := os.Stat(filepath.Dir(absB))
+	return errA == nil && errB == nil && os.SameFile(dirA, dirB)
+}
+
+func jsonSidecar(format, output, path string) (bool, error) {
+	if path == "" {
+		return false, nil
+	}
+	if !samePath(output, path) {
+		return true, nil
+	}
+	if format == formatJSON {
+		return false, nil
+	}
+	return false, fmt.Errorf("--json and --output must use different paths: the JSON copy would overwrite the %s report at %q", formatLabel(format), output)
 }
 
 // runReview collects, evaluates and reports. Errors are returned to Root.
@@ -154,16 +182,19 @@ func runReview(opts reviewOptions) error {
 		return err
 	}
 
-	client, err := NewClient(host)
-	if err != nil {
-		return err
-	}
 	now := time.Now()
 	output := opts.Output
 	if output == "" {
 		output = defaultOutputPath(opts.Enterprise, now, format)
 	}
+	if _, err := jsonSidecar(format, output, opts.JSONOutput); err != nil {
+		return err
+	}
 
+	client, err := NewClient(host)
+	if err != nil {
+		return err
+	}
 	deployment := detectDeployment(client, host, opts.Enterprise, override)
 	PrintInfo("Reviewing enterprise %q on %s: %s", opts.Enterprise, host, deploymentSummary(deployment))
 	scopes, scopesKnown := client.TokenScopes()
@@ -226,7 +257,11 @@ func runReview(opts reviewOptions) error {
 	if err := WriteReportFile(output, data); err != nil {
 		return err
 	}
-	sidecar := opts.JSONOutput != "" && !(format == formatJSON && samePath(opts.JSONOutput, output))
+	// Creating the report can make a previously dangling symlink resolve to it.
+	sidecar, err := jsonSidecar(format, output, opts.JSONOutput)
+	if err != nil {
+		return err
+	}
 	if sidecar {
 		data, err := RenderJSON(report)
 		if err != nil {

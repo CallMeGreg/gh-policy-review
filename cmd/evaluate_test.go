@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/pterm/pterm"
 )
 
 var testNow = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -377,8 +379,8 @@ func TestAppInstallationSeveritiesAndLabels(t *testing.T) {
 		if inv == nil || inv.Count != count {
 			t.Errorf("%s = %+v, want %d", name, inv, count)
 		}
-		if inv != nil && !strings.Contains(inv.Detail, "does not include apps owned by the enterprise") {
-			t.Errorf("%s must say it excludes enterprise-owned apps: %q", name, inv.Detail)
+		if inv != nil && !strings.Contains(inv.Detail, "not distinct apps or enterprise ownership") {
+			t.Errorf("%s must distinguish installations from ownership: %q", name, inv.Detail)
 		}
 	}
 	if findInventory(r, "GitHub App installations") != nil {
@@ -859,6 +861,30 @@ func TestOptionalStatusTones(t *testing.T) {
 	}
 }
 
+func TestTerminalManualReviewIncludesExternalSteps(t *testing.T) {
+	var out bytes.Buffer
+	pterm.SetDefaultOutput(&out)
+	t.Cleanup(func() { pterm.SetDefaultOutput(os.Stdout) })
+	e := baseEnterprise()
+	e.SCIM = failResult[scimList](errForbidden)
+	if err := PrintTerminalSummary(evaluate(managedDeployment(), e), 15); err != nil {
+		t.Fatal(err)
+	}
+	_, manual, ok := strings.Cut(out.String(), "Requires manual review")
+	if !ok {
+		t.Fatalf("missing manual review section: %s", out.String())
+	}
+	for _, want := range []string{
+		"https://octo.ghe.com/enterprises/acme/settings/actions/oidc-configuration",
+		"Confirm trust policies with each cloud provider",
+		"identity provider's provisioning logs",
+	} {
+		if !strings.Contains(manual, want) {
+			t.Errorf("missing %q in terminal manual review: %s", want, manual)
+		}
+	}
+}
+
 func TestReportRendering(t *testing.T) {
 	e := baseEnterprise()
 	e.Owners = loginNodes(12)
@@ -942,6 +968,21 @@ func TestReportRendering(t *testing.T) {
 	}
 	if r.countAtOrAbove(severityHigh) != decoded.Summary.Counts["High"]+decoded.Summary.Counts["Critical"] {
 		t.Error("countAtOrAbove disagrees with the summary")
+	}
+}
+
+func TestPDFContinuesOversizedTableRows(t *testing.T) {
+	r := evaluate(cloudDeployment(), baseEnterprise())
+	r.Inventory = []InventoryItem{{Name: "Long inventory entry", Detail: strings.Repeat("Detail line\n", 120) + "ENDROW"}}
+	f := buildPDF(r)
+	f.SetCompression(false)
+	var data bytes.Buffer
+	if err := f.Output(&data); err != nil {
+		t.Fatal(err)
+	}
+	// The UTF-8 font encodes page text as UTF-16BE in the PDF content stream.
+	if !bytes.Contains(data.Bytes(), []byte("\x00E\x00N\x00D\x00R\x00O\x00W")) {
+		t.Error("the last line of a multi-page table row was lost")
 	}
 }
 

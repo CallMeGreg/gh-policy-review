@@ -199,7 +199,7 @@ func renderInventory(sb *strings.Builder, r *Report) {
 }
 
 func renderOptional(sb *strings.Builder, r *Report) {
-	sb.WriteString("## Optional monitoring and security settings\n\n")
+	sb.WriteString("## Optional settings\n\n")
 	sb.WriteString("These opt-in settings were read through the API. 🟢 Enabled · 🟡 Not configured or partially enabled · ⚪ Not evaluated. ")
 	sb.WriteString("Settings that no API exposes are listed under [Requires manual review](#requires-manual-review) instead.\n\n")
 	if len(r.Optional) == 0 {
@@ -251,13 +251,15 @@ func mdManualLink(m ManualCheck) string {
 	return link
 }
 
+const manualReviewIntro = "The review could not verify these settings automatically. Use the links for GitHub settings and check any external controls with the providers listed below."
+
 func renderManualReview(sb *strings.Builder, r *Report) {
 	sb.WriteString("## Requires manual review\n\n")
 	if len(r.ManualReview) == 0 {
 		sb.WriteString("No settings needed a manual check.\n\n")
 		return
 	}
-	sb.WriteString("No REST or GraphQL API exposes these settings, so this review cannot read them and never guesses their state. Confirm each one on the linked page.\n\n")
+	sb.WriteString(manualReviewIntro + "\n\n")
 	for _, m := range r.ManualReview {
 		fmt.Fprintf(sb, "- [ ] **%s**  \n", m.Control)
 		if m.Reason != "" {
@@ -466,18 +468,14 @@ func PrintTerminalSummary(r *Report, maxFindings int) error {
 		}
 	}
 
-	var manual [][]string
-	for _, m := range r.ManualReview {
-		link := m.URL
-		if link == "" {
-			link = "Outside GitHub: " + m.Where
-		}
-		manual = append(manual, []string{truncate(m.Control, 60), link})
-	}
-	if len(manual) > 0 {
+	if len(r.ManualReview) > 0 {
 		pterm.DefaultSection.Println("Requires manual review")
-		if err := RenderTable([]string{"Setting", "Confirm at"}, manual); err != nil {
-			return fmt.Errorf("rendering the manual review list: %w", err)
+		for _, m := range r.ManualReview {
+			pterm.Bold.Println(m.Control)
+			pterm.Println("  " + m.Where)
+			if m.URL != "" {
+				pterm.Println("  " + m.URL)
+			}
 		}
 	}
 	if n := len(r.Checklist); n > 0 {

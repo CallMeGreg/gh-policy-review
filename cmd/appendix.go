@@ -169,9 +169,9 @@ var manualChecklistEntries = []checklistEntry{
 
 	// CI/CD and Actions
 	{ManualCheck{ID: manualOIDCIssuer, Domain: domainCICD, Control: "Enterprise level Actions OIDC issuer and cloud trust policies",
-		Reason:    "The enterprise issuer setting is write-only in the API and trust policies live in your cloud provider, so neither can be read. Organization subject claim templates and custom property inclusions are evaluated through the API.",
-		Where:     "Enterprise settings → Policies → Actions → OIDC configuration; trust policies are confirmed with your cloud provider",
-		Review:    "A custom issuer, if used, is intended, and cloud trust policies validate the sub, repository and environment claims. Cloud trust must be confirmed with each cloud provider, outside GitHub.",
+		Reason:    "The GitHub API cannot read the enterprise issuer or external trust policies.",
+		Where:     "Check the issuer in GitHub Actions settings. Confirm trust policies with each cloud provider.",
+		Review:    "Confirm the expected issuer and verify that each cloud provider validates the subject, repository and environment claims.",
 		AppliesTo: "All"}, settingsPage("actions/oidc-configuration"), anyDeployment},
 	{ManualCheck{ID: "runner-hygiene", Domain: domainCICD, Control: "Runner image, patching and secrets hygiene",
 		Reason:    "Runner images and credentials live in your infrastructure, outside GitHub.",

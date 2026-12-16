@@ -47,7 +47,7 @@ gh policy-review --enterprise <slug> [flags]
 | `--hostname` | `-u` | `github.com` | GitHub host or URL: `github.com`, `<tenant>.ghe.com` or a GHES hostname |
 | `--format` | `-f` | `pdf` | Report format: `pdf`, `markdown` (or `md`) or `json` |
 | `--output` | `-o` | `policy-review-<enterprise>-<date>.<pdf\|md\|json>` | Path of the report file |
-| `--json` | | | Also write the report as JSON to this path, whatever `--format` is |
+| `--json` | | | Also write a JSON copy to a separate path, e.g. `-o review.pdf --json review.json` |
 | `--orgs` | | all | Review only these organizations (comma separated) |
 | `--max-orgs` | | `0` (all) | Review at most this many organizations |
 | `--enterprise-only` | | `false` | Skip the per-organization review |
@@ -80,6 +80,8 @@ gh policy-review -e my-enterprise --orgs org-a,org-b --fail-on high
 
 When `--format` is not given, an `--output` file name ending in `.pdf`, `.md`/`.markdown` or `.json` picks the format. A `--format` that contradicts a known extension (for example `--format json -o review.pdf`) is an error. Any other file name gets the format from `--format`.
 
+The JSON copy cannot share the PDF or Markdown report's path, including the default filename. If both outputs are JSON and point to the same file, the extension writes it once.
+
 Every format has the same sections:
 
 1. **Executive summary**: finding counts by severity and the most urgent findings.
@@ -87,7 +89,7 @@ Every format has the same sections:
 3. **Policy matrix**: each enterprise value and how organizations differ.
 4. **Inventory**: counts of owners, apps, tokens, runners, streams, rulesets and more.
 5. **Optional settings**: opt-in controls read through the API, colored 🟢 *Enabled*, 🟡 *Not configured* or *Partially*, and ⚪ *Not evaluated*.
-6. **Requires manual review**: settings this review needs but no API exposes, each with the reason and a link to the page where you confirm it.
+6. **Requires manual review**: settings the extension cannot verify automatically, with links to GitHub settings and directions for checks at external providers.
 7. **Rulesets**: the ruleset inventory and repository coverage.
 8. **Organization scorecards**.
 9. **Checks that could not be evaluated**: the reason and the organizations affected.
@@ -127,7 +129,7 @@ The *Optional settings* section shows opt-in controls that the API can read: aud
 
 ### Requires manual review
 
-Settings this review needs but no REST or GraphQL API exposes are listed separately, with a link built from the host and the enterprise slug:
+Settings the extension cannot verify automatically are listed separately, with a link built from the host and the enterprise slug:
 
 | Setting | Confirm at |
 | ------- | ---------- |
@@ -142,7 +144,7 @@ API request events are only delivered to audit log streams, so a missing event p
 
 ### How counts are labelled
 
-- App counts are **installations in the reviewed organizations**, summed. They are not distinct apps and do not include apps owned by the enterprise itself, which the API only exposes to a GitHub App token.
+- App counts are **installations in the reviewed organizations**, regardless of who owns the app. They do not measure distinct apps or enterprise ownership. Check enterprise-owned apps under *Requires manual review* on GHEC.
 - SSH key counts are **SSO-authorized credentials only**. Deploy keys and other SSH keys are repository or user level and out of scope.
 
 ### Ruleset coverage

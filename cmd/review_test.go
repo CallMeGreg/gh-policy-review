@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -131,6 +133,8 @@ func TestRunReviewRejectsBadInputBeforeAnyRequest(t *testing.T) {
 		{"bad deployment", reviewOptions{Enterprise: "acme", Concurrency: 1, Deployment: "gitlab"}, "invalid --deployment"},
 		{"bad format", reviewOptions{Enterprise: "acme", Concurrency: 1, Format: "docx", FormatExplicit: true}, "invalid --format \"docx\": use pdf, markdown or json"},
 		{"format contradicts output", reviewOptions{Enterprise: "acme", Concurrency: 1, Format: "pdf", FormatExplicit: true, Output: "review.md"}, "--format pdf does not match the --output file \"review.md\""},
+		{"JSON overwrites PDF", reviewOptions{Enterprise: "acme", Concurrency: 1, Format: "pdf", FormatExplicit: true, Output: "review.pdf", JSONOutput: "review.pdf"}, "--json and --output must use different paths"},
+		{"JSON overwrites inferred Markdown", reviewOptions{Enterprise: "acme", Concurrency: 1, Output: "review.md", JSONOutput: "./review.md"}, "would overwrite the Markdown report"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,8 +190,27 @@ func TestResolveFormatAndDefaultPaths(t *testing.T) {
 			t.Errorf("renderReport(%s) starts with %q, error %v", format, truncate(string(data), 20), err)
 		}
 	}
-	if !samePath("report.json", "./report.json") || samePath("a.json", "b.json") {
-		t.Error("samePath must compare cleaned absolute paths")
+}
+
+func TestJSONSidecarPaths(t *testing.T) {
+	if write, err := jsonSidecar(formatJSON, "report.json", "./report.json"); err != nil || write {
+		t.Fatalf("identical JSON destinations should be written once, got %v, %v", write, err)
+	}
+	if write, err := jsonSidecar(formatPDF, "report.pdf", "report.json"); err != nil || !write {
+		t.Fatalf("a separate JSON copy should be written, got %v, %v", write, err)
+	}
+
+	dir := t.TempDir()
+	report := filepath.Join(dir, "report.pdf")
+	alias := filepath.Join(dir, "copy.json")
+	if err := os.WriteFile(report, []byte("previous report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(report, alias); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	if write, err := jsonSidecar(formatPDF, report, alias); err == nil || write {
+		t.Errorf("different names for the same file should conflict, got %v, %v", write, err)
 	}
 }
 

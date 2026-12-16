@@ -416,7 +416,7 @@ func (b *builder) evalInstallations(o *orgData, card *OrgScorecard) {
 		}
 	}
 	card.Installations = o.Installations.Value.Total
-	const installNote = "Installations in the reviewed organizations, summed. This is not a list of distinct apps and does not include apps owned by the enterprise itself (no API; see Appendix A)"
+	const installNote = "Counts installations across reviewed organizations, not distinct apps or enterprise ownership."
 	b.total(domainIdentity, "GitHub App installations (organization level)", o.Installations.Value.Total, installNote)
 	b.total(domainIdentity, "GitHub App installations with access to all repositories (organization level)", all, installNote)
 	b.total(domainIdentity, "Suspended GitHub App installations (organization level)", suspended, installNote)
