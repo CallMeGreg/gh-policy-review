@@ -111,4 +111,9 @@ jobs:
       - uses: cli/gh-extension-precompile@76961aa3bd1123d0a6fd42d0a41aca0696937c39 # v2.2.0
         with:
           go_version_file: go.mod
-          generate_attestations: true
+          # Publish the version calculated above instead of letting the action
+          # fall back to `git describe` on a branch push.
+          release_tag: ${{ steps.next_version.outputs.version }}
+          # Build provenance attestations are not available for private,
+          # user-owned repositories, so only request them for public repos.
+          generate_attestations: ${{ github.event.repository.private == false }}
