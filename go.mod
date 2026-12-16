@@ -1,4 +1,4 @@
-module github.com/CallMeGreg/gh-extension-template
+module github.com/CallMeGreg/gh-policy-review
 
 go 1.25.0
 

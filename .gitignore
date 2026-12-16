@@ -18,5 +18,5 @@
 go.work
 
 # Executable (rename these when you rename the extension)
-/gh-extension-template
-/gh-extension-template.exe
+/gh-policy-review
+/gh-policy-review.exe

@@ -1,8 +1,8 @@
-# VHS tape for the gh-extension-template demo.
+# VHS tape for the gh-policy-review demo.
 #
 # Prerequisites:
-#   - Build and install the extension locally so `gh extension-template` resolves:
-#       go build -o gh-extension-template .
+#   - Build and install the extension locally so `gh policy-review` resolves:
+#       go build -o gh-policy-review .
 #       gh extension install .
 #   - Install VHS: https://github.com/charmbracelet/vhs
 #
@@ -26,12 +26,13 @@ Type "clear"
 Enter
 Show
 
-Type "gh extension-template --help"
+Type "gh policy-review --help"
 Sleep 750ms
 Enter
 Sleep 4s
 
-Type "gh extension-template repos --org cli --limit 5"
+# Replace my-enterprise with an enterprise you own before recording.
+Type "gh policy-review --enterprise my-enterprise --enterprise-only --output report.md"
 Sleep 750ms
 Enter
-Sleep 6s
+Sleep 15s
