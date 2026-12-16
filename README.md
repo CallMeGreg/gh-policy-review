@@ -1,20 +1,18 @@
 # gh-policy-review
 
-A [GitHub CLI](https://cli.github.com) extension that reviews the **enterprise and organization level policies and controls** of a GitHub enterprise. It writes a report (PDF by default, or Markdown or JSON) of concerning gaps, excessive permissions, inventory counts and optional settings. Settings that no API exposes are linked to the page where you can confirm them.
+A [GitHub CLI](https://cli.github.com) extension that reviews the **enterprise and organization level policies and controls** of a GitHub enterprise. It writes a report of concerning gaps, excessive permissions, and notable configurations.
 
-For every policy the enterprise level setting is read first. When the enterprise does **not** enforce a policy (for example `NO_POLICY` for the base repository permission), the report shows which organizations choose a concerning value instead. Individual repository settings are not reviewed.
-
-It works with GitHub Enterprise Cloud (including Enterprise Managed Users and data residency on `*.ghe.com`) and GitHub Enterprise Server. The extension is **read-only**: it only sends GraphQL queries and REST `GET` requests.
+Currently supports all GitHub Enterprise deployment options (Cloud, Enterprise Managed Users, Data Residency, and Server).
 
 ## Prerequisites
 
-- [GitHub CLI](https://cli.github.com) 2.x, signed in to the host you want to review (`gh auth login -h <host>`).
+- [GitHub CLI](https://cli.github.com), signed in to the host you want to review (`gh auth login -h <host>`).
 - An **enterprise owner** account. Organization checks also need owner access to each organization; anything the account cannot read is reported as *not evaluated*.
 - These token scopes, added with `gh auth refresh`:
 
   ```sh
   gh auth refresh -h github.com -s admin:enterprise,admin:org,read:audit_log
-  # managed users (EMU and data residency) also need the SCIM scope
+  # Managed users (EMU and Data Residency) also need the SCIM scope
   gh auth refresh -h my-tenant.ghe.com -s admin:enterprise,admin:org,read:audit_log,scim:enterprise
   ```
 
@@ -25,15 +23,13 @@ It works with GitHub Enterprise Cloud (including Enterprise Managed Users and da
   | `read:audit_log` | Audit log streaming |
   | `scim:enterprise` | SCIM provisioning counts for managed users |
 
-  The extension warns at startup if the token seems to be missing a scope.
-
 ## Installation
 
 ```sh
 gh extension install CallMeGreg/gh-policy-review
 ```
 
-The repository is private, so only users with access to it can install the extension. Upgrade with `gh extension upgrade policy-review`.
+Upgrade with `gh extension upgrade policy-review`.
 
 ## Usage
 
@@ -72,17 +68,9 @@ gh policy-review -e my-enterprise -u github.example.com --enterprise-only --json
 gh policy-review -e my-enterprise --orgs org-a,org-b --fail-on high
 ```
 
-### Report formats
+### Report
 
-- **PDF** (default): a paginated, landscape report with a contents page, bookmarks, colored severities and statuses, and clickable links to the settings pages listed for manual review. The fonts are embedded, so it looks the same on every platform.
-- **Markdown**: the same content as headings, tables and checklists, for pull requests, wikis or issues.
-- **JSON**: the same data in a machine-readable form. Statuses are plain strings. Manual checks carry `id`, `reason`, `url` and `linkType` fields in `manualReview` and `manualReviewChecklist`.
-
-When `--format` is not given, an `--output` file name ending in `.pdf`, `.md`/`.markdown` or `.json` picks the format. A `--format` that contradicts a known extension (for example `--format json -o review.pdf`) is an error. Any other file name gets the format from `--format`.
-
-The JSON copy cannot share the PDF or Markdown report's path, including the default filename. If both outputs are JSON and point to the same file, the extension writes it once.
-
-Every format has the same sections:
+Every report format has the same sections:
 
 1. **Executive summary**: finding counts by severity and the most urgent findings.
 2. **Findings**: ranked Critical to Info, each with its scope, detail and recommendation. The same finding raised by several organizations is merged into one entry listing them.
@@ -98,7 +86,12 @@ Every format has the same sections:
 
 The terminal shows a summary: severity counts, top findings, colored optional settings, and the *Requires manual review* links.
 
-Severity guide: *Critical* is an admin-level grant to everyone or an app with organization administration permission; *High* is a clear control gap; *Medium* and *Low* deserve review; *Info* is a note, such as unknown coverage.
+> [!TIP]
+> **Severity guide**:
+> - *Critical* is an admin-level grant to everyone or an app with organization administration permission;
+> - *High* is a clear control gap;
+> - *Medium* and *Low* deserve review;
+> - *Info* is a note, such as unknown coverage.
 
 ### Deployments
 
@@ -109,7 +102,8 @@ Severity guide: *Critical* is an admin-level grant to everyone or an app with or
 | GHEC with data residency | `<tenant>.ghe.com` (always managed users) |
 | GitHub Enterprise Server (GHES) | any other host; the version is read from `GET /meta` |
 
-Checks a deployment does not support are skipped. Missing scopes, missing roles, and endpoints a deployment lacks (GHES releases differ) become *not evaluated* entries with the reason, instead of failing the run. Large enterprises need roughly 30 requests per organization. The extension retries transient errors and warns when a run may hit the rate limit; use `--orgs` or `--max-orgs` to review fewer organizations.
+> [!NOTE]
+> Checks a deployment does not support are skipped. Missing scopes, missing roles, and endpoints a deployment lacksbecome *not evaluated* entries with the reason, instead of failing the run. Large enterprises need roughly 30 requests per organization. The extension retries transient errors and warns when a run may hit the rate limit; use `--orgs` or `--max-orgs` to review fewer organizations.
 
 ## What is reviewed
 
@@ -121,11 +115,12 @@ Checks a deployment does not support are skipped. Missing scopes, missing roles,
 | **Runner and network architecture** | Enterprise and organization runner groups and runners, self-hosted runner counts, persistent versus ephemeral and offline runners, groups open to public repositories or to all organizations, GitHub-hosted larger runners and network configurations | Egress filtering, network segmentation, GitHub IP ranges in firewalls, GHES appliance network and TLS |
 | **Monitoring and auditability** | Audit log streams (none, paused, partial, healthy), organization webhooks (HTTP, TLS verification disabled, no secret), security contact, license seats and the license compliance policy, GHES license expiry | **Audit log source IP disclosure, API request events and Git events**, alerting and retention, GHES log forwarding and backups |
 
-Out of scope: individual repository configuration and GitHub Advanced Security (secret scanning, code scanning, Dependabot).
+> [!TIP]
+> Large enterprises need roughly 30 requests per organization.
 
 ### Optional settings
 
-The *Optional settings* section shows opt-in controls that the API can read: audit log streaming (*Enabled*, *Partially*, *Not configured*), the enterprise IP allow list, email notification restrictions, OIDC custom property claims, private networking for GitHub-hosted runners, SCIM provisioning, and the license compliance policy (`GET /enterprises/{enterprise}/license-compliance/policies/default`, GHEC only). Their states are never inferred from other data.
+The *Optional settings* section shows opt-in controls that the API can read: audit log streaming (*Enabled*, *Partially*, *Not configured*), the enterprise IP allow list, email notification restrictions, OIDC custom property claims, private networking for GitHub-hosted runners, SCIM provisioning, and the license compliance policy (`GET /enterprises/{enterprise}/license-compliance/policies/default`, GHEC only).
 
 ### Requires manual review
 
