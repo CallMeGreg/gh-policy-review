@@ -68,7 +68,7 @@ go test ./...
 ## API usage
 
 - Every GitHub API call goes through [cli/go-gh](https://github.com/cli/go-gh) and receives the `--hostname`, so the tool works on GitHub.com, `*.ghe.com` and GHES.
-- GraphQL is preferred wherever it exposes the data: enterprise policies (`enterprise.ownerInfo`), the organizations of an enterprise, their `*SettingOrganizations` per-organization breakdowns, rulesets and repository lists. REST is used where GraphQL has no equivalent (Actions, runners, installations, tokens, audit log streams, licenses, OIDC).
+- GraphQL is preferred wherever it exposes the data: enterprise policies (`enterprise.ownerInfo`), the organizations of an enterprise, their `*SettingOrganizations` per-organization breakdowns, rulesets and repository lists. REST is used where GraphQL has no equivalent (Actions, runners, installations, tokens, audit log streams, license compliance policy, OIDC).
 - Nothing is assumed: an endpoint that is not documented for a deployment is skipped, and a control without any API is a manual check in `cmd/appendix.go`.
 - Manual checks link to `https://<host>/enterprises/<escaped slug>/settings/<path>` only for verified routes (`security`, `apps`, `policies/package_firewall`, `actions/oidc-configuration`, `audit-log/event_settings`). Unverified pages link to the enterprise overview with the navigation written in `Where`; GHES appliance checks link to the Management Console (`/setup`); checks outside GitHub have no link. Evaluators raise a check with `b.manual(id, reason)`, which moves it from Appendix A to *Requires manual review*.
 

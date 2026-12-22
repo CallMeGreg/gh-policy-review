@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"strings"
@@ -95,29 +94,6 @@ func (b *builder) evalEnterpriseIdentity() {
 		} else {
 			b.gap("Outside collaborators", "", e.Outside.Err)
 		}
-	}
-
-	pending := 0
-	pendingOK := false
-	for _, r := range []result[totalNodes[json.RawMessage]]{e.PendingAdmin, e.PendingMember, e.PendingCollab, e.PendingUnaff} {
-		if r.ok() {
-			pending += r.Value.TotalCount
-			pendingOK = true
-		}
-	}
-	if pendingOK {
-		b.inv(domainIdentity, "Pending invitations", "Enterprise", pending, "Administrator, member, collaborator and unaffiliated invitations")
-	}
-	if e.PendingAdmin.ok() && e.PendingAdmin.Value.TotalCount > 0 {
-		b.add(Finding{
-			ID: "IAM-PENDING-ADMIN-INVITES", Domain: domainIdentity, Severity: severityLow,
-			Title:          "Pending enterprise administrator invitations",
-			Detail:         fmt.Sprintf("%d administrator invitation(s) are waiting to be accepted.", e.PendingAdmin.Value.TotalCount),
-			Recommendation: "Cancel stale administrator invitations; an unaccepted invitation is a standing path to elevated access.",
-		})
-	}
-	if e.FailedInvites.ok() {
-		b.inv(domainIdentity, "Failed invitations", "Enterprise", e.FailedInvites.Value.TotalCount, "")
 	}
 
 	b.evalTwoFactorUsers()
@@ -574,7 +550,7 @@ func (b *builder) evalEnterpriseMonitoring() {
 			b.gap("Enterprise security contact", "", e.SecurityContact.Err)
 		}
 	}
-	b.evalLicenses()
+	b.evalLicensePolicy()
 }
 
 func (b *builder) evalAuditStreams() {
@@ -643,44 +619,8 @@ func keysOf(m map[string]int) map[string]bool {
 	return set
 }
 
-func (b *builder) evalLicenses() {
+func (b *builder) evalLicensePolicy() {
 	e, d := b.ent, b.d
-	if e.Licenses.ok() {
-		l := e.Licenses.Value
-		b.inv(domainMonitoring, "Licensed seats consumed", "Enterprise", l.TotalSeatsConsumed, fmt.Sprintf("of %d purchased", l.TotalSeatsPurchased))
-		switch {
-		case l.TotalSeatsPurchased > 0 && l.TotalSeatsConsumed > l.TotalSeatsPurchased:
-			b.add(Finding{
-				ID: "MON-LICENSE-OVERAGE", Domain: domainMonitoring, Severity: severityMedium,
-				Title:          "More seats are consumed than purchased",
-				Detail:         fmt.Sprintf("%d consumed, %d purchased.", l.TotalSeatsConsumed, l.TotalSeatsPurchased),
-				Recommendation: "Review consumed licenses, remove unused accounts or purchase additional seats.",
-			})
-		case l.TotalSeatsPurchased > 0 && percent(l.TotalSeatsConsumed, l.TotalSeatsPurchased) >= 90:
-			b.add(Finding{
-				ID: "MON-LICENSE-NEAR-LIMIT", Domain: domainMonitoring, Severity: severityLow,
-				Title:  "Seat usage is close to the purchased limit",
-				Detail: fmt.Sprintf("%d of %d seats consumed.", l.TotalSeatsConsumed, l.TotalSeatsPurchased),
-			})
-		}
-	} else {
-		b.gap("License seat usage", "", e.Licenses.Err)
-	}
-	if e.GHESLicense.ok() {
-		l := e.GHESLicense.Value
-		b.inv(domainMonitoring, "Licensed seats used", "Enterprise", l.SeatsUsed, "GHES "+l.Kind+" license")
-		switch {
-		case l.DaysUntilExpiration < 0:
-			b.add(Finding{ID: "MON-GHES-LICENSE-EXPIRED", Domain: domainMonitoring, Severity: severityCritical, Title: "The GitHub Enterprise Server license has expired", Detail: "Expired " + l.ExpireAt + "."})
-		case l.DaysUntilExpiration < 30:
-			b.add(Finding{ID: "MON-GHES-LICENSE-EXPIRING", Domain: domainMonitoring, Severity: severityHigh, Title: "The GitHub Enterprise Server license expires soon", Detail: fmt.Sprintf("%d days left (%s).", l.DaysUntilExpiration, l.ExpireAt)})
-		case l.DaysUntilExpiration < 90:
-			b.add(Finding{ID: "MON-GHES-LICENSE-EXPIRING", Domain: domainMonitoring, Severity: severityMedium, Title: "The GitHub Enterprise Server license expires within 90 days", Detail: fmt.Sprintf("%d days left (%s).", l.DaysUntilExpiration, l.ExpireAt)})
-		}
-	} else {
-		b.gap("GitHub Enterprise Server license", "", e.GHESLicense.Err)
-	}
-
 	if d.isGHES() {
 		return
 	}
@@ -691,7 +631,6 @@ func (b *builder) evalLicenses() {
 	}
 	p := e.LicensePolicy.Value
 	allowed, exceptions := len(p.Licenses.Allowed), len(p.Packages)
-	b.inv(domainMonitoring, "License compliance policy: allowed licenses", "Enterprise", allowed, fmt.Sprintf("%d package exceptions", exceptions))
 	if allowed == 0 && exceptions == 0 {
 		b.optional("License compliance policy", statusNotConfigured, "The default license policy has no allowed licenses or package exceptions")
 		b.add(Finding{

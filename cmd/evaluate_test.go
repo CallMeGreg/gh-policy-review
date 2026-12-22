@@ -373,7 +373,6 @@ func TestAppInstallationSeveritiesAndLabels(t *testing.T) {
 	for name, count := range map[string]int{
 		"GitHub App installations (organization level)":                                 5,
 		"GitHub App installations with access to all repositories (organization level)": 2,
-		"Suspended GitHub App installations (organization level)":                       1,
 	} {
 		inv := findInventory(r, name)
 		if inv == nil || inv.Count != count {
@@ -696,15 +695,11 @@ func TestEnterpriseRulesetsAreInventoriedAndBypassIsFlagged(t *testing.T) {
 	}
 }
 
-func TestLicensePolicyIsEvaluatedSeparatelyFromSeats(t *testing.T) {
+func TestLicenseCompliancePolicy(t *testing.T) {
 	e := baseEnterprise()
-	e.Licenses = okResult(consumedLicenses{TotalSeatsConsumed: 95, TotalSeatsPurchased: 100})
 	e.LicensePolicy = okResult(licensePolicy{})
 	r := evaluate(cloudDeployment(), e)
 
-	if f := findFinding(r, "MON-LICENSE-NEAR-LIMIT"); f == nil {
-		t.Error("seat usage of 95% must be flagged")
-	}
 	if f := findFinding(r, "MON-LICENSE-POLICY-EMPTY"); f == nil || f.Severity != severityLow {
 		t.Errorf("an empty license policy must be flagged: %+v", f)
 	}
@@ -720,9 +715,6 @@ func TestLicensePolicyIsEvaluatedSeparatelyFromSeats(t *testing.T) {
 	r = evaluate(cloudDeployment(), e)
 	if opt := findOptional(r, "License compliance policy"); opt == nil || opt.Status != "Enabled" || !strings.Contains(opt.Detail, "2 allowed licenses, 1 package exceptions") {
 		t.Errorf("license policy row = %+v", opt)
-	}
-	if inv := findInventory(r, "License compliance policy: allowed licenses"); inv == nil || inv.Count != 2 {
-		t.Errorf("license inventory = %+v", inv)
 	}
 
 	if findOptional(evaluate(serverDeployment(), baseEnterprise()), "License compliance policy") != nil {

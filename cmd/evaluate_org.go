@@ -401,10 +401,10 @@ func (b *builder) evalInstallations(o *orgData, card *OrgScorecard) {
 		return
 	}
 	byLevel := map[Severity][]string{}
-	suspended, all := 0, 0
+	all := 0
 	for _, in := range o.Installations.Value.Items {
+		// A suspended app cannot use its permissions, so they are not rated.
 		if in.SuspendedAt != nil {
-			suspended++
 			continue
 		}
 		if in.RepositorySelection == "all" {
@@ -419,7 +419,6 @@ func (b *builder) evalInstallations(o *orgData, card *OrgScorecard) {
 	const installNote = "Counts installations across reviewed organizations, not distinct apps or enterprise ownership."
 	b.total(domainIdentity, "GitHub App installations (organization level)", o.Installations.Value.Total, installNote)
 	b.total(domainIdentity, "GitHub App installations with access to all repositories (organization level)", all, installNote)
-	b.total(domainIdentity, "Suspended GitHub App installations (organization level)", suspended, installNote)
 
 	titles := map[Severity]string{
 		severityCritical: "GitHub Apps installed with organization administration permissions",
@@ -488,11 +487,6 @@ func olderThan(stamp *string, now time.Time, days int) bool {
 
 func (b *builder) evalPATs(o *orgData, card *OrgScorecard) {
 	login := o.Org.Login
-	if o.PATRequests.ok() {
-		b.total(domainIdentity, "Pending fine-grained PAT requests", o.PATRequests.Value.Total)
-	} else {
-		b.gap("Fine-grained personal access token requests", login, o.PATRequests.Err)
-	}
 	if !o.PATs.ok() {
 		b.gap("Fine-grained personal access tokens", login, o.PATs.Err)
 		return

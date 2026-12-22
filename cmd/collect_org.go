@@ -156,7 +156,6 @@ type orgData struct {
 
 	Installations result[pageList[installation]]
 	PATs          result[pageList[patGrant]]
-	PATRequests   result[pageList[json.RawMessage]]
 	CredAuth      result[pageList[credentialAuthorization]]
 	Webhooks      result[pageList[webhook]]
 
@@ -303,7 +302,6 @@ func collectOrg(c Client, opts collectOptions, needs orgActionsNeeds, org Organi
 	data.Variables = restGet[countOnly](c, orgPath(login, "actions/variables?per_page=1"))
 	data.Installations = restPages[installation](c, orgPath(login, "installations"), "installations", 1000)
 	data.PATs = restPages[patGrant](c, orgPath(login, "personal-access-tokens"), "", 1000)
-	data.PATRequests = restPages[json.RawMessage](c, orgPath(login, "personal-access-token-requests"), "", 1000)
 	data.Webhooks = restPages[webhook](c, orgPath(login, "hooks"), "", 200)
 
 	if d.isCloud() {

@@ -319,7 +319,6 @@ func yesNo(v bool) string {
 type runnerStats struct {
 	Groups     int
 	SelfHosted int
-	Offline    int
 	Persistent int
 	Hosted     int
 	Network    int
@@ -359,9 +358,6 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 		stats.SelfHosted = v.Runners.Value.Total
 		for _, r := range v.Runners.Value.Items {
 			perGroup[r.RunnerGroupID]++
-			if strings.EqualFold(r.Status, "offline") {
-				stats.Offline++
-			}
 			if r.Ephemeral != nil {
 				known++
 				if !*r.Ephemeral {
@@ -370,11 +366,6 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 			}
 		}
 		stats.Persistent = persistent
-		if stats.Offline > 0 {
-			issue("NET-RUNNER-OFFLINE", severityLow, "Offline self-hosted runners are still registered",
-				fmt.Sprintf("%d of %d self-hosted runners are offline.", stats.Offline, stats.SelfHosted),
-				"Remove stale runner registrations; they hold credentials and can be reused by an attacker.")
-		}
 		if persistent > 0 {
 			issue("NET-RUNNER-PERSISTENT", severityLow, "Self-hosted runners are not ephemeral",
 				fmt.Sprintf("%d of %d self-hosted runners reuse their environment between jobs.", persistent, known),
@@ -437,7 +428,7 @@ func (b *builder) evalEnterpriseRunners() {
 	}
 	if e.Runners.ok() {
 		b.inv(domainNetwork, "Enterprise self-hosted runners", "Enterprise", stats.SelfHosted,
-			fmt.Sprintf("%d offline, %d not ephemeral", stats.Offline, stats.Persistent))
+			fmt.Sprintf("%d not ephemeral", stats.Persistent))
 	}
 	if e.HostedRunners.ok() {
 		public := 0
