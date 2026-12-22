@@ -155,16 +155,6 @@ var policySpecs = []policySpec{
 		Recommendation: "Prefer rulesets managed by owners over repository-admin controlled branch protection.",
 	},
 	{
-		ID:             "dependency-insights",
-		Domain:         domainPolicy,
-		Title:          "Dependency insights visible to members",
-		Field:          "membersCanViewDependencyInsightsSetting",
-		OrgField:       "membersCanViewDependencyInsightsSettingOrganizations",
-		OrgQueries:     []orgQuery{{"true", "members can view dependency insights", severityLow}},
-		Enterprise:     enabledIs(severityLow, "members can view organization-wide dependency insights"),
-		Recommendation: "Disable dependency insights for members unless every member should see the whole dependency inventory.",
-	},
-	{
 		ID:             "deploy-keys",
 		Domain:         domainIdentity,
 		Title:          "Deploy keys",

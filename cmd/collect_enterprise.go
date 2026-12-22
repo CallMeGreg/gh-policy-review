@@ -116,7 +116,6 @@ type runner struct {
 	RunnerGroupID int           `json:"runner_group_id"`
 	Name          string        `json:"name"`
 	OS            string        `json:"os"`
-	Status        string        `json:"status"`
 	Busy          bool          `json:"busy"`
 	Ephemeral     *bool         `json:"ephemeral"`
 	Labels        []runnerLabel `json:"labels"`
@@ -142,11 +141,6 @@ type auditStream struct {
 	StreamDetails string  `json:"stream_details"`
 	Enabled       bool    `json:"enabled"`
 	PausedAt      *string `json:"paused_at"`
-}
-
-type consumedLicenses struct {
-	TotalSeatsConsumed  int `json:"total_seats_consumed"`
-	TotalSeatsPurchased int `json:"total_seats_purchased"`
 }
 
 type licensePolicy struct {
@@ -175,13 +169,6 @@ type oidcPropertyInclusion struct {
 
 type scimList struct {
 	TotalResults int `json:"totalResults"`
-}
-
-type ghesLicense struct {
-	SeatsUsed           int    `json:"seats_used"`
-	Kind                string `json:"kind"`
-	DaysUntilExpiration int    `json:"days_until_expiration"`
-	ExpireAt            string `json:"expire_at"`
 }
 
 type metaInfo struct {
@@ -310,11 +297,6 @@ type enterpriseData struct {
 	OIDC            result[*oidcProvider]
 	TFADisabled     result[totalNodes[loginNode]]
 	Outside         result[totalNodes[json.RawMessage]]
-	PendingAdmin    result[totalNodes[json.RawMessage]]
-	PendingMember   result[totalNodes[json.RawMessage]]
-	PendingCollab   result[totalNodes[json.RawMessage]]
-	PendingUnaff    result[totalNodes[json.RawMessage]]
-	FailedInvites   result[totalNodes[json.RawMessage]]
 	Domains         result[totalNodes[domainNode]]
 	Notify          result[string]
 	SecurityContact result[string]
@@ -344,12 +326,10 @@ type enterpriseData struct {
 	NetworkConfigs result[pageList[networkConfiguration]]
 
 	AuditStreams    result[[]auditStream]
-	Licenses        result[consumedLicenses]
 	LicensePolicy   result[licensePolicy]
 	EnterpriseRoles result[pageList[enterpriseRole]]
 	OIDCProperties  result[[]oidcPropertyInclusion]
 	SCIM            result[scimList]
-	GHESLicense     result[ghesLicense]
 }
 
 // enterpriseTopTemplate and enterpriseOwnerTemplate splice fragments into the
@@ -384,11 +364,6 @@ func enterpriseOwnerFragments(d Deployment) ([]fragment, []policySpec) {
 		{"oidc", "oidcProvider { providerType tenantId }"},
 		{"tfaDisabled", "affiliatedUsersWithTwoFactorDisabled(first: 1) { totalCount }"},
 		{"outside", "outsideCollaborators(first: 1) { totalCount }"},
-		{"pendingAdmin", "pendingAdminInvitations(first: 1) { totalCount }"},
-		{"pendingMember", "pendingMemberInvitations(first: 1) { totalCount }"},
-		{"pendingCollab", "pendingCollaboratorInvitations(first: 1) { totalCount }"},
-		{"pendingUnaff", "pendingUnaffiliatedMemberInvitations(first: 1) { totalCount }"},
-		{"failedInvites", "failedInvitations(first: 1) { totalCount }"},
 		{"domains", "domains(first: 100) { totalCount nodes { domain isVerified isApproved } }"},
 		{"notify", "notificationDeliveryRestrictionEnabledSetting"},
 		{"ipEnabled", "ipAllowListEnabledSetting"},
@@ -465,11 +440,6 @@ func collectEnterprise(c Client, opts collectOptions) (*enterpriseData, error) {
 	data.OIDC = decodeFragment[*oidcProvider](owner, "oidc")
 	data.TFADisabled = decodeFragment[totalNodes[loginNode]](owner, "tfaDisabled")
 	data.Outside = decodeFragment[totalNodes[json.RawMessage]](owner, "outside")
-	data.PendingAdmin = decodeFragment[totalNodes[json.RawMessage]](owner, "pendingAdmin")
-	data.PendingMember = decodeFragment[totalNodes[json.RawMessage]](owner, "pendingMember")
-	data.PendingCollab = decodeFragment[totalNodes[json.RawMessage]](owner, "pendingCollab")
-	data.PendingUnaff = decodeFragment[totalNodes[json.RawMessage]](owner, "pendingUnaff")
-	data.FailedInvites = decodeFragment[totalNodes[json.RawMessage]](owner, "failedInvites")
 	data.Domains = decodeFragment[totalNodes[domainNode]](owner, "domains")
 	data.Notify = decodeFragment[string](owner, "notify")
 	data.IPEnabled = decodeFragment[string](owner, "ipEnabled")
@@ -572,7 +542,6 @@ func collectEnterpriseREST(c Client, opts collectOptions, data *enterpriseData) 
 	if !d.isCloud() {
 		data.HostedRunners = failResult[pageList[hostedRunner]](errNotApplicable)
 		data.NetworkConfigs = failResult[pageList[networkConfiguration]](errNotApplicable)
-		data.Licenses = failResult[consumedLicenses](errNotApplicable)
 		data.LicensePolicy = failResult[licensePolicy](errNotApplicable)
 		data.EnterpriseRoles = failResult[pageList[enterpriseRole]](errNotApplicable)
 		data.OIDCProperties = failResult[[]oidcPropertyInclusion](errNotApplicable)
@@ -587,20 +556,11 @@ func collectEnterpriseREST(c Client, opts collectOptions, data *enterpriseData) 
 			data.NetworkConfigs = restPages[networkConfiguration](c, enterprisePath(slug, "network-configurations"), "network_configurations", 500)
 		})
 		run(func() {
-			data.Licenses = restGet[consumedLicenses](c, enterprisePath(slug, "consumed-licenses?per_page=1"))
-		})
-		run(func() {
 			data.LicensePolicy = restGet[licensePolicy](c, enterprisePath(slug, "license-compliance/policies/default"))
 		})
 		run(func() {
 			data.EnterpriseRoles = restPages[enterpriseRole](c, enterprisePath(slug, "enterprise-roles"), "roles", 500)
 		})
-	}
-
-	if d.isGHES() {
-		run(func() { data.GHESLicense = restGet[ghesLicense](c, "enterprise/settings/license") })
-	} else {
-		data.GHESLicense = failResult[ghesLicense](errNotApplicable)
 	}
 
 	if d.isCloud() && (d.EMU || !d.EMUKnown) {
