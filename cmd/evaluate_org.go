@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
 )
 
 // total adds n to a cross-organization inventory line. The optional detail
@@ -74,13 +73,12 @@ func (b *builder) evalOrg(o *orgData) {
 	b.evalOrgRoles(o)
 	b.evalOrgRulesets(o)
 	b.evalOrgActions(o)
-	b.evalOrgRunners(o, card)
-	b.evalOrgOIDC(o)
+	b.evalOrgRunners(o)
 	b.evalOrgSecrets(o)
 	b.evalInstallations(o, card)
 	b.evalPATs(o, card)
 	b.evalCredentialAuthorizations(o)
-	b.evalWebhooks(o, card)
+	b.evalWebhooks(o)
 }
 
 func (b *builder) evalOrgOwners(o *orgData, card *OrgScorecard) {
@@ -129,7 +127,7 @@ func (b *builder) evalOrgOutside(o *orgData, card *OrgScorecard) {
 	}
 }
 
-// evalOrgNetworkAccess covers IP allow lists, notification restrictions and SAML.
+// evalOrgNetworkAccess covers IP allow lists and SAML.
 func (b *builder) evalOrgNetworkAccess(o *orgData) {
 	e, d := b.ent, b.d
 	login := o.Org.Login
@@ -154,18 +152,6 @@ func (b *builder) evalOrgNetworkAccess(o *orgData) {
 				b.orgIssue("IAM-IP-ALLOWLIST-BROAD", domainIdentity, severityHigh, "IP allow list contains very broad ranges",
 					"Replace broad ranges with specific egress addresses.", login, joinLimited(broad, 6))
 			}
-		}
-	}
-
-	entNotify := e.Notify.ok() && e.Notify.Value == "ENABLED"
-	if !entNotify {
-		switch {
-		case !o.Notify.ok():
-			b.gap("Email notification restriction", login, o.Notify.Err)
-		case o.Notify.Value != "ENABLED":
-			b.orgIssue("POL-NOTIFICATION-RESTRICTION", domainPolicy, severityLow,
-				"Email notifications are not restricted to verified domains",
-				"Restrict notification delivery to verified or approved domains.", login, "")
 		}
 	}
 
@@ -254,89 +240,33 @@ func (b *builder) evalOrgActions(o *orgData) {
 	}
 }
 
-func (b *builder) evalOrgRunners(o *orgData, card *OrgScorecard) {
+func (b *builder) evalOrgRunners(o *orgData) {
 	login := o.Org.Login
-	issues, gaps, stats := runnerIssues(runnerView{Level: "organization", Groups: o.RunnerGroups, Runners: o.Runners, Hosted: o.HostedRunners, Network: o.NetworkCfgs})
+	issues, gaps := runnerIssues(runnerView{Level: "organization", Groups: o.RunnerGroups, Runners: o.Runners})
 	for _, g := range gaps {
 		b.gap(g.Check, login, g.Err)
 	}
 	for _, i := range issues {
 		b.orgIssue(i.ID, i.Domain, i.Severity, i.Title, i.Recommendation, login, i.Detail)
 	}
-	card.SelfHostedRunners = stats.SelfHosted
-	if o.Runners.ok() {
-		b.total(domainNetwork, "Self-hosted runners", stats.SelfHosted)
-	}
-	if o.RunnerGroups.ok() {
-		b.total(domainNetwork, "Runner groups (excluding inherited)", stats.Groups)
-	}
-	if o.HostedRunners.ok() {
-		b.total(domainNetwork, "GitHub-hosted larger runners", stats.Hosted)
-	}
-	if o.NetworkCfgs.ok() {
-		b.total(domainNetwork, "Hosted compute network configurations", stats.Network)
-	}
-}
-
-func (b *builder) evalOrgOIDC(o *orgData) {
-	login := o.Org.Login
-	if o.OIDCProperties.ok() {
-		orgDefined := 0
-		for _, p := range o.OIDCProperties.Value {
-			if strings.EqualFold(p.InclusionSource, "organization") {
-				orgDefined++
-			}
-		}
-		b.total(domainCICD, "OIDC custom repository property inclusions defined by organizations", orgDefined,
-			"Properties an organization adds to its own OIDC tokens; enterprise level inclusions are counted in the enterprise inventory")
-	} else {
-		b.gap("OIDC custom property inclusions", login, o.OIDCProperties.Err)
-	}
-	if !o.OIDC.ok() {
-		b.gap("Actions OIDC subject claim template", login, o.OIDC.Err)
-		return
-	}
-	keys := o.OIDC.Value.IncludeClaimKeys
-	switch {
-	case len(keys) == 0:
-		b.orgIssue("CICD-OIDC-DEFAULT-SUB", domainCICD, severityLow, "OIDC subject claim is not customized",
-			"Customize the OIDC subject claim to include the repository and, where possible, the environment or job workflow, and use these claims in cloud trust policies.", login, "")
-	case !containsFold(keys, "repo"):
-		b.orgIssue("CICD-OIDC-NO-REPO", domainCICD, severityMedium, "The OIDC subject claim does not include the repository",
-			"Include the repo claim so cloud trust policies can be limited to specific repositories.", login, "claims: "+strings.Join(keys, ", "))
-	}
-}
-
-func containsFold(list []string, want string) bool {
-	for _, item := range list {
-		if strings.EqualFold(item, want) {
-			return true
-		}
-	}
-	return false
 }
 
 func (b *builder) evalOrgSecrets(o *orgData) {
 	login := o.Org.Login
-	if o.Secrets.ok() {
-		all := 0
-		for _, s := range o.Secrets.Value.Items {
-			if s.Visibility == "all" {
-				all++
-			}
-		}
-		b.total(domainCICD, "Organization Actions secrets", o.Secrets.Value.Total)
-		if all > 0 {
-			b.orgIssue("CICD-ORG-SECRETS-ALL", domainCICD, severityLow, "Organization Actions secrets are shared with all repositories",
-				"Limit organization secrets to the repositories that need them (selected repositories).", login, fmt.Sprintf("%d secrets", all))
-		}
-	} else {
+	if !o.Secrets.ok() {
 		b.gap("Organization Actions secrets", login, o.Secrets.Err)
+		return
 	}
-	if o.Variables.ok() {
-		b.total(domainCICD, "Organization Actions variables", o.Variables.Value.TotalCount)
-	} else {
-		b.gap("Organization Actions variables", login, o.Variables.Err)
+	all := 0
+	for _, s := range o.Secrets.Value.Items {
+		if s.Visibility == "all" {
+			all++
+		}
+	}
+	b.total(domainCICD, "Organization Actions secrets", o.Secrets.Value.Total)
+	if all > 0 {
+		b.orgIssue("CICD-ORG-SECRETS-ALL", domainCICD, severityLow, "Organization Actions secrets are shared with all repositories",
+			"Limit organization secrets to the repositories that need them (selected repositories).", login, fmt.Sprintf("%d secrets", all))
 	}
 }
 
@@ -458,8 +388,6 @@ var (
 	}
 )
 
-const staleTokenDays = 90
-
 func riskyToken(p patGrant) bool {
 	for scope, perms := range p.Permissions {
 		for name, level := range perms {
@@ -474,17 +402,6 @@ func riskyToken(p patGrant) bool {
 	return false
 }
 
-func olderThan(stamp *string, now time.Time, days int) bool {
-	if stamp == nil {
-		return true
-	}
-	t, err := time.Parse(time.RFC3339, *stamp)
-	if err != nil {
-		return false
-	}
-	return now.Sub(t) > time.Duration(days)*24*time.Hour
-}
-
 func (b *builder) evalPATs(o *orgData, card *OrgScorecard) {
 	login := o.Org.Login
 	if !o.PATs.ok() {
@@ -495,7 +412,7 @@ func (b *builder) evalPATs(o *orgData, card *OrgScorecard) {
 	card.FineGrainedPATs = o.PATs.Value.Total
 	b.total(domainIdentity, "Fine-grained PATs with access to the organization", o.PATs.Value.Total)
 
-	noExpiry, risky, allRepos, stale := 0, 0, 0, 0
+	noExpiry, risky, allRepos := 0, 0, 0
 	for _, g := range grants {
 		if g.TokenExpiresAt == nil {
 			noExpiry++
@@ -505,9 +422,6 @@ func (b *builder) evalPATs(o *orgData, card *OrgScorecard) {
 		}
 		if g.RepositorySelection == "all" {
 			allRepos++
-		}
-		if olderThan(g.TokenLastUsedAt, b.now, staleTokenDays) && !g.TokenExpired {
-			stale++
 		}
 	}
 	rec := "Require approval for fine-grained PATs, cap their lifetime and prefer GitHub Apps for automation."
@@ -522,10 +436,6 @@ func (b *builder) evalPATs(o *orgData, card *OrgScorecard) {
 	if allRepos > 0 {
 		b.orgIssue("IAM-PAT-ALL-REPOS", domainIdentity, severityLow, "Fine-grained personal access tokens that can access all repositories",
 			rec, login, fmt.Sprintf("%d of %d tokens", allRepos, len(grants)))
-	}
-	if stale > 0 {
-		b.orgIssue("IAM-PAT-STALE", domainIdentity, severityLow, fmt.Sprintf("Fine-grained personal access tokens unused for %d days", staleTokenDays),
-			"Revoke tokens that have not been used recently.", login, fmt.Sprintf("%d of %d tokens", stale, len(grants)))
 	}
 	if o.PATs.Value.Truncated {
 		b.gap("Fine-grained personal access tokens (more than the first 1000)", login, fmt.Errorf("only %d tokens were listed", len(grants)))
@@ -569,14 +479,12 @@ func (b *builder) evalCredentialAuthorizations(o *orgData) {
 	}
 }
 
-func (b *builder) evalWebhooks(o *orgData, card *OrgScorecard) {
+func (b *builder) evalWebhooks(o *orgData) {
 	login := o.Org.Login
 	if !o.Webhooks.ok() {
 		b.gap("Organization webhooks", login, o.Webhooks.Err)
 		return
 	}
-	card.Webhooks = o.Webhooks.Value.Total
-	b.total(domainMonitoring, "Organization webhooks", o.Webhooks.Value.Total)
 	var insecure, noSecret []string
 	for _, h := range o.Webhooks.Value.Items {
 		if !h.Active {
@@ -641,8 +549,7 @@ func (b *builder) evalRulesetCoverage() {
 		switch {
 		case cov.Evaluated == 0:
 		case !cov.confirmedGap():
-			b.orgIssue("POL-RULESET-COVERAGE-UNKNOWN", domainPolicy, severityInfo, "Ruleset coverage could not be fully determined",
-				"Grant the missing scopes or review the ruleset targeting manually.", login, joinLimited(cov.Notes, 3))
+			// Incomplete evidence is never reported as a coverage gap.
 		case cov.DefaultBranchProven == 0:
 			b.orgIssue("POL-RULESET-NO-COVERAGE", domainPolicy, severityMedium, "No enforced ruleset provably covers any repository's default branch",
 				rec, login, fmt.Sprintf("%d repositories evaluated (archived excluded); repository level branch protection rules are not inspected", cov.Evaluated))

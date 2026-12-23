@@ -145,16 +145,6 @@ var policySpecs = []policySpec{
 		Recommendation: "Limit outside collaborator invitations to organization owners, or require owner approval.",
 	},
 	{
-		ID:             "protected-branch-updates",
-		Domain:         domainPolicy,
-		Title:          "Repository admins can update protected branches",
-		Field:          "membersCanUpdateProtectedBranchesSetting",
-		OrgField:       "membersCanUpdateProtectedBranchesSettingOrganizations",
-		OrgQueries:     []orgQuery{{"true", "admins can update protected branches", severityMedium}},
-		Enterprise:     enabledIs(severityMedium, "repository admins can update protected branches"),
-		Recommendation: "Prefer rulesets managed by owners over repository-admin controlled branch protection.",
-	},
-	{
 		ID:             "deploy-keys",
 		Domain:         domainIdentity,
 		Title:          "Deploy keys",
@@ -187,20 +177,6 @@ var policySpecs = []policySpec{
 		},
 		Recommendation: "Disallow insecure two-factor methods so members use authenticator apps, security keys or passkeys.",
 		Applies:        func(d Deployment) bool { return !d.managedUsers() },
-	},
-	{
-		ID:     "members-can-purchase",
-		Domain: domainPolicy,
-		Title:  "Members can make purchases",
-		Field:  "membersCanMakePurchasesSetting",
-		Enterprise: func(value, _ string) verdict {
-			if value == "ENABLED" {
-				return verdict{severityLow, "organization members can purchase paid features and apps"}
-			}
-			return verdict{}
-		},
-		Recommendation: "Disable member purchases so billing stays under enterprise control.",
-		Applies:        func(d Deployment) bool { return d.isCloud() },
 	},
 }
 

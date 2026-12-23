@@ -75,9 +75,9 @@ Every report format has the same sections:
 1. **Executive summary**: finding counts by severity and the most urgent findings.
 2. **Findings**: ranked Critical to Info, each with its scope, detail and recommendation. The same finding raised by several organizations is merged into one entry listing them.
 3. **Policy matrix**: each enterprise value and how organizations differ.
-4. **Inventory**: counts of owners, apps, tokens, runners, streams, rulesets and more.
+4. **Inventory**: counts of owners, members, apps, tokens, secrets, streams, rulesets and more.
 5. **Optional settings**: opt-in controls read through the API, colored 🟢 *Enabled*, 🟡 *Not configured* or *Partially*, and ⚪ *Not evaluated*.
-6. **Requires manual review**: settings the extension cannot verify automatically, with links to GitHub settings and directions for checks at external providers.
+6. **Requires manual review**: settings the extension cannot verify automatically, with links to the GitHub settings pages.
 7. **Rulesets**: the ruleset inventory and repository coverage.
 8. **Organization scorecards**.
 9. **Checks that could not be evaluated**: the reason and the organizations affected.
@@ -91,7 +91,7 @@ The terminal shows a summary: severity counts, top findings, colored optional se
 > - *Critical* is an admin-level grant to everyone or an app with organization administration permission;
 > - *High* is a clear control gap;
 > - *Medium* and *Low* deserve review;
-> - *Info* is a note, such as unknown coverage.
+> - *Info* is a note that needs no action.
 
 ### Deployments
 
@@ -109,18 +109,18 @@ The terminal shows a summary: severity counts, top findings, colored optional se
 
 | Area | Reviewed through the API | Manual review (no API) |
 | ---- | ------------------------ | ---------------------- |
-| **Identity and access governance** | Enterprise and organization owner counts; outside collaborators; users with 2FA disabled; SAML identity provider (and weak SHA-1 algorithms); organizations without SAML; SCIM provisioning counts; IP allow lists (disabled, broad ranges); verified domains and notification restrictions; enterprise roles and organization roles; GitHub App installations per organization, highlighting **org-admin and repo-admin level permissions**; fine-grained PAT grants; SSO-authorized classic PATs, SSH keys and OAuth tokens | SAML enforcement, SCIM health, MFA at the identity provider, break-glass access, PAT policy settings, OAuth app restrictions, enterprise-owned apps, SSH certificate authorities |
-| **Enterprise and organization policies** | Base permission, repository creation, private forking, visibility changes, deletion and transfer, issue deletion, outside collaborator invitations, protected-branch updates, deploy key policy, 2FA requirement and methods, and member purchases, each with the per-organization fallback; enterprise and organization rulesets (rules, targeting, bypass actors); **ruleset coverage of repositories** (see below); license compliance policy | Package firewall, remaining repository policy options, ruleset content |
-| **CI/CD and Actions security** | Allowed actions, wildcard allow lists, SHA pinning, default `GITHUB_TOKEN` permissions, Actions approving pull requests, fork pull request approval and private-fork workflow settings, organization secret and variable counts and visibility, OIDC subject claim templates, OIDC custom repository property inclusions | OIDC issuer (write-only API) and cloud trust policies, runner image hygiene |
-| **Runner and network architecture** | Enterprise and organization runner groups and runners, self-hosted runner counts, persistent versus ephemeral runners, groups open to public repositories or to all organizations, GitHub-hosted larger runners and network configurations | Egress filtering, network segmentation, GitHub IP ranges in firewalls, GHES appliance network and TLS |
-| **Monitoring and auditability** | Audit log streams (none, paused, partial, healthy), organization webhooks (HTTP, TLS verification disabled, no secret), security contact, license compliance policy | **Audit log source IP disclosure, API request events and Git events**, alerting and retention, GHES log forwarding and backups |
+| **Identity and access governance** | Enterprise and organization owner counts; members and teams; outside collaborators; SAML identity provider; organizations without SAML; SCIM provisioning counts; IP allow lists (disabled, broad ranges, installed-app and user-level enforcement); enterprise roles and organization roles; GitHub App installations per organization, highlighting **org-admin and repo-admin level permissions**; fine-grained PAT grants; SSO-authorized classic PATs, SSH keys and OAuth tokens | SAML enforcement, PAT policy settings, OAuth app restrictions, enterprise-owned apps, GHES built-in accounts and site administrators |
+| **Enterprise and organization policies** | Base permission, repository creation, private forking, visibility changes, deletion and transfer, issue deletion, outside collaborator invitations, deploy key policy, and 2FA requirement and methods, each with the per-organization fallback; enterprise and organization rulesets (rules, targeting, bypass actors); **ruleset coverage of repositories** (see below); license compliance policy | Package firewall, remaining repository policy options (Pages, projects, discussions) |
+| **CI/CD and Actions security** | Allowed actions, wildcard allow lists, SHA pinning, default `GITHUB_TOKEN` permissions, Actions approving pull requests, fork pull request approval and private-fork workflow settings, organization secret counts and visibility | None |
+| **Runner and network architecture** | Enterprise and organization runner groups and self-hosted runners: persistent versus ephemeral runners, groups open to public repositories or to all organizations | GHES appliance network and administrative access |
+| **Monitoring and auditability** | Audit log streams (none, paused, partial, healthy), organization webhooks (HTTP, TLS verification disabled, no secret), security contact, license compliance policy | **Audit log source IP disclosure, API request events and Git events** |
 
 > [!TIP]
 > Large enterprises need roughly 30 requests per organization.
 
 ### Optional settings
 
-The *Optional settings* section shows opt-in controls that the API can read: audit log streaming (*Enabled*, *Partially*, *Not configured*), the enterprise IP allow list, email notification restrictions, OIDC custom property claims, private networking for GitHub-hosted runners, SCIM provisioning, and the license compliance policy (`GET /enterprises/{enterprise}/license-compliance/policies/default`, GHEC only).
+The *Optional settings* section shows opt-in controls that the API can read: audit log streaming (*Enabled*, *Partially*, *Not configured*), the enterprise IP allow list, SCIM provisioning, and the license compliance policy (`GET /enterprises/{enterprise}/license-compliance/policies/default`, GHEC only).
 
 ### Requires manual review
 
@@ -132,10 +132,9 @@ Settings the extension cannot verify automatically are listed separately, with a
 | Audit log: API request events | `https://<host>/enterprises/<slug>/settings/audit-log/event_settings` |
 | Package firewall (GHEC) | `https://<host>/enterprises/<slug>/settings/policies/package_firewall` |
 | Enterprise-owned GitHub Apps (GHEC) | `https://<host>/enterprises/<slug>/settings/apps` |
-| Actions OIDC issuer and cloud trust policies | `https://<host>/enterprises/<slug>/settings/actions/oidc-configuration`; confirm trust policies with each cloud provider |
-| SAML enforcement (GHEC, when an IdP is configured) and SCIM health (managed users, when SCIM cannot be read) | `https://<host>/enterprises/<slug>/settings/security` |
+| SAML enforcement (GHEC, when an IdP is configured) | `https://<host>/enterprises/<slug>/settings/security` |
 
-API request events are only delivered to audit log streams, so a missing event proves nothing about the setting. Appendix A links the remaining checks the same way. Pages without a confirmed route link to the enterprise overview and describe the navigation. GHES appliance checks link to the Management Console (`https://<host>/setup`). Checks outside GitHub, such as identity provider MFA or runner egress, have no link.
+API request events are only delivered to audit log streams, so a missing event proves nothing about the setting. Appendix A links the remaining checks the same way. Pages without a confirmed route link to the enterprise overview and describe the navigation. GHES appliance checks link to the Management Console (`https://<host>/setup`).
 
 ### How counts are labelled
 
@@ -150,7 +149,7 @@ Default-branch coverage has three states: *covered*, *not covered* or *unknown*.
 
 - A rule for `refs/heads/main` only counts for repositories whose default branch is `main`; `main` and `master` are never assumed.
 - `~DEFAULT_BRANCH` counts. `~ALL` with exclusions counts only when the exclusions provably do not match the default branch.
-- *Unknown* covers truncated repository or ruleset lists, unsupported conditions, missing custom property data and unknown default branch names. Unknown is **never** reported as a gap; it raises an Info finding instead. A *No coverage* finding needs a complete evaluation with zero repositories provably covered.
+- *Unknown* covers truncated repository or ruleset lists, unsupported conditions, missing custom property data and unknown default branch names. Unknown is **never** reported as a gap and raises no finding. A *No coverage* finding needs a complete evaluation with zero repositories provably covered.
 - Archived repositories are excluded from every denominator.
 
 ## License

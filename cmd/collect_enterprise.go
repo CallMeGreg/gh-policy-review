@@ -28,10 +28,8 @@ type loginNode struct {
 }
 
 type samlProvider struct {
-	SsoURL          string `json:"ssoUrl"`
-	Issuer          string `json:"issuer"`
-	DigestMethod    string `json:"digestMethod"`
-	SignatureMethod string `json:"signatureMethod"`
+	SsoURL string `json:"ssoUrl"`
+	Issuer string `json:"issuer"`
 }
 
 type oidcProvider struct {
@@ -45,16 +43,9 @@ type ipEntry struct {
 	Name           string `json:"name"`
 }
 
-type domainNode struct {
-	Domain     string `json:"domain"`
-	IsVerified bool   `json:"isVerified"`
-	IsApproved bool   `json:"isApproved"`
-}
-
 type enterpriseActionsPermissions struct {
-	EnabledOrganizations string `json:"enabled_organizations"`
-	AllowedActions       string `json:"allowed_actions"`
-	ShaPinningRequired   bool   `json:"sha_pinning_required"`
+	AllowedActions     string `json:"allowed_actions"`
+	ShaPinningRequired bool   `json:"sha_pinning_required"`
 }
 
 type orgActionsPermissions struct {
@@ -80,18 +71,7 @@ type forkPrivateSettings struct {
 }
 
 type selectedActions struct {
-	GithubOwnedAllowed bool     `json:"github_owned_allowed"`
-	VerifiedAllowed    bool     `json:"verified_allowed"`
-	PatternsAllowed    []string `json:"patterns_allowed"`
-}
-
-type retentionSettings struct {
-	Days               int `json:"days"`
-	MaximumAllowedDays int `json:"maximum_allowed_days"`
-}
-
-type selfHostedPermissions struct {
-	DisableForAllOrgs bool `json:"disable_self_hosted_runners_for_all_orgs"`
+	PatternsAllowed []string `json:"patterns_allowed"`
 }
 
 type runnerGroup struct {
@@ -121,20 +101,6 @@ type runner struct {
 	Labels        []runnerLabel `json:"labels"`
 }
 
-type hostedRunner struct {
-	ID              int    `json:"id"`
-	Name            string `json:"name"`
-	Status          string `json:"status"`
-	Platform        string `json:"platform"`
-	PublicIPEnabled bool   `json:"public_ip_enabled"`
-}
-
-type networkConfiguration struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	ComputeService string `json:"compute_service"`
-}
-
 type auditStream struct {
 	ID            int     `json:"id"`
 	StreamType    string  `json:"stream_type"`
@@ -160,11 +126,6 @@ type enterpriseRole struct {
 	ID     int    `json:"id"`
 	Name   string `json:"name"`
 	Source string `json:"source"`
-}
-
-type oidcPropertyInclusion struct {
-	CustomPropertyName string `json:"custom_property_name"`
-	InclusionSource    string `json:"inclusion_source"`
 }
 
 type scimList struct {
@@ -291,14 +252,9 @@ type enterpriseData struct {
 	OrgCount      int
 
 	Owners          result[totalNodes[loginNode]]
-	BillingManagers result[totalNodes[loginNode]]
 	MemberCount     result[totalNodes[json.RawMessage]]
 	SAML            result[*samlProvider]
-	OIDC            result[*oidcProvider]
-	TFADisabled     result[totalNodes[loginNode]]
 	Outside         result[totalNodes[json.RawMessage]]
-	Domains         result[totalNodes[domainNode]]
-	Notify          result[string]
 	SecurityContact result[string]
 
 	IPEnabled result[string]
@@ -317,18 +273,13 @@ type enterpriseData struct {
 	ActionsSelected     result[selectedActions]
 	ActionsForkApproval result[forkApproval]
 	ActionsForkPrivate  result[forkPrivateSettings]
-	ActionsRetention    result[retentionSettings]
-	ActionsSelfHosted   result[selfHostedPermissions]
 
-	RunnerGroups   result[pageList[runnerGroup]]
-	Runners        result[pageList[runner]]
-	HostedRunners  result[pageList[hostedRunner]]
-	NetworkConfigs result[pageList[networkConfiguration]]
+	RunnerGroups result[pageList[runnerGroup]]
+	Runners      result[pageList[runner]]
 
 	AuditStreams    result[[]auditStream]
 	LicensePolicy   result[licensePolicy]
 	EnterpriseRoles result[pageList[enterpriseRole]]
-	OIDCProperties  result[[]oidcPropertyInclusion]
 	SCIM            result[scimList]
 }
 
@@ -359,13 +310,8 @@ func enterpriseTopFragments() []fragment {
 func enterpriseOwnerFragments(d Deployment) ([]fragment, []policySpec) {
 	frags := []fragment{
 		{"owners", "admins(role: OWNER, first: 100) { totalCount nodes { login } }"},
-		{"billingManagers", "admins(role: BILLING_MANAGER, first: 1) { totalCount }"},
-		{"saml", "samlIdentityProvider { ssoUrl issuer digestMethod signatureMethod }"},
-		{"oidc", "oidcProvider { providerType tenantId }"},
-		{"tfaDisabled", "affiliatedUsersWithTwoFactorDisabled(first: 1) { totalCount }"},
+		{"saml", "samlIdentityProvider { ssoUrl issuer }"},
 		{"outside", "outsideCollaborators(first: 1) { totalCount }"},
-		{"domains", "domains(first: 100) { totalCount nodes { domain isVerified isApproved } }"},
-		{"notify", "notificationDeliveryRestrictionEnabledSetting"},
 		{"ipEnabled", "ipAllowListEnabledSetting"},
 		{"ipEntries", "ipAllowListEntries(first: 100) { totalCount nodes { allowListValue isActive name } }"},
 		{"ipApps", "ipAllowListForInstalledAppsEnabledSetting"},
@@ -435,13 +381,8 @@ func collectEnterprise(c Client, opts collectOptions) (*enterpriseData, error) {
 	owner := runFragments(c, enterpriseOwner, variables, frags)
 
 	data.Owners = decodeFragment[totalNodes[loginNode]](owner, "owners")
-	data.BillingManagers = decodeFragment[totalNodes[loginNode]](owner, "billingManagers")
 	data.SAML = decodeFragment[*samlProvider](owner, "saml")
-	data.OIDC = decodeFragment[*oidcProvider](owner, "oidc")
-	data.TFADisabled = decodeFragment[totalNodes[loginNode]](owner, "tfaDisabled")
 	data.Outside = decodeFragment[totalNodes[json.RawMessage]](owner, "outside")
-	data.Domains = decodeFragment[totalNodes[domainNode]](owner, "domains")
-	data.Notify = decodeFragment[string](owner, "notify")
 	data.IPEnabled = decodeFragment[string](owner, "ipEnabled")
 	data.IPEntries = decodeFragment[totalNodes[ipEntry]](owner, "ipEntries")
 	data.IPApps = decodeFragment[string](owner, "ipApps")
@@ -524,12 +465,6 @@ func collectEnterpriseREST(c Client, opts collectOptions, data *enterpriseData) 
 		data.ActionsForkPrivate = restGet[forkPrivateSettings](c, enterprisePath(slug, "actions/permissions/fork-pr-workflows-private-repos"))
 	})
 	run(func() {
-		data.ActionsRetention = restGet[retentionSettings](c, enterprisePath(slug, "actions/permissions/artifact-and-log-retention"))
-	})
-	run(func() {
-		data.ActionsSelfHosted = restGet[selfHostedPermissions](c, enterprisePath(slug, "actions/permissions/self-hosted-runners"))
-	})
-	run(func() {
 		data.RunnerGroups = restPages[runnerGroup](c, enterprisePath(slug, "actions/runner-groups"), "runner_groups", 1000)
 	})
 	run(func() {
@@ -540,21 +475,9 @@ func collectEnterpriseREST(c Client, opts collectOptions, data *enterpriseData) 
 	})
 
 	if !d.isCloud() {
-		data.HostedRunners = failResult[pageList[hostedRunner]](errNotApplicable)
-		data.NetworkConfigs = failResult[pageList[networkConfiguration]](errNotApplicable)
 		data.LicensePolicy = failResult[licensePolicy](errNotApplicable)
 		data.EnterpriseRoles = failResult[pageList[enterpriseRole]](errNotApplicable)
-		data.OIDCProperties = failResult[[]oidcPropertyInclusion](errNotApplicable)
 	} else {
-		run(func() {
-			data.OIDCProperties = restGet[[]oidcPropertyInclusion](c, enterprisePath(slug, "actions/oidc/customization/properties/repo"))
-		})
-		run(func() {
-			data.HostedRunners = restPages[hostedRunner](c, enterprisePath(slug, "actions/hosted-runners"), "runners", 1000)
-		})
-		run(func() {
-			data.NetworkConfigs = restPages[networkConfiguration](c, enterprisePath(slug, "network-configurations"), "network_configurations", 500)
-		})
 		run(func() {
 			data.LicensePolicy = restGet[licensePolicy](c, enterprisePath(slug, "license-compliance/policies/default"))
 		})

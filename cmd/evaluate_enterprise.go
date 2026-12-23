@@ -40,19 +40,12 @@ func broadIPEntry(value string) bool {
 	return ones <= 16
 }
 
-func weakSAMLAlgorithm(p *samlProvider) bool {
-	return p != nil && (strings.Contains(strings.ToLower(p.DigestMethod), "sha1") || strings.Contains(strings.ToLower(p.SignatureMethod), "sha1"))
-}
-
-func identityProviderDetail(e *enterpriseData) string {
-	var parts []string
+// samlProviderDetail describes the enterprise SAML identity provider, if any.
+func samlProviderDetail(e *enterpriseData) string {
 	if e.SAML.ok() && e.SAML.Value != nil {
-		parts = append(parts, "SAML (issuer "+e.SAML.Value.Issuer+")")
+		return "SAML (issuer " + e.SAML.Value.Issuer + ")"
 	}
-	if e.OIDC.ok() && e.OIDC.Value != nil {
-		parts = append(parts, "OIDC ("+strings.ToLower(e.OIDC.Value.ProviderType)+")")
-	}
-	return strings.Join(parts, ", ")
+	return ""
 }
 
 // -----------------------------------------------------------------------------
@@ -78,11 +71,6 @@ func (b *builder) evalEnterpriseIdentity() {
 	} else {
 		b.gap("Enterprise owners", "", e.Owners.Err)
 	}
-	if e.BillingManagers.ok() {
-		b.inv(domainIdentity, "Enterprise billing managers", "Enterprise", e.BillingManagers.Value.TotalCount, "")
-	} else {
-		b.gap("Enterprise billing managers", "", e.BillingManagers.Err)
-	}
 	if e.MemberCount.ok() {
 		b.inv(domainIdentity, "Enterprise members", "Enterprise", e.MemberCount.Value.TotalCount, "")
 	} else {
@@ -96,11 +84,9 @@ func (b *builder) evalEnterpriseIdentity() {
 		}
 	}
 
-	b.evalTwoFactorUsers()
 	b.evalSSO()
 	b.evalSCIM()
 	b.evalIPAllowList()
-	b.evalDomains()
 	if d.isCloud() {
 		b.manual(manualEnterpriseApps, "")
 	}
@@ -118,65 +104,13 @@ func (b *builder) evalEnterpriseIdentity() {
 	}
 }
 
-func (b *builder) evalTwoFactorUsers() {
-	e := b.ent
-	if b.d.managedUsers() {
-		return
-	}
-	if !e.TFADisabled.ok() {
-		b.gap("Users with two-factor authentication disabled", "", e.TFADisabled.Err)
-		return
-	}
-	n := e.TFADisabled.Value.TotalCount
-	b.inv(domainIdentity, "Users with two-factor authentication disabled", "Enterprise", n, "")
-	if n > 0 {
-		b.add(Finding{
-			ID: "IAM-2FA-DISABLED-USERS", Domain: domainIdentity, Severity: severityHigh,
-			Title:          "Users without two-factor authentication",
-			Detail:         fmt.Sprintf("%d user(s) affiliated with the enterprise have two-factor authentication disabled.", n),
-			Recommendation: "Require two-factor authentication for the enterprise (or each organization) and remove or remediate these accounts.",
-		})
-	}
-}
-
 func (b *builder) evalSSO() {
 	e, d := b.ent, b.d
-	idp := identityProviderDetail(e)
+	if d.isGHES() || d.managedUsers() {
+		return
+	}
+	idp := samlProviderDetail(e)
 	entSAML := e.SAML.ok() && e.SAML.Value != nil
-
-	if d.isGHES() {
-		b.row(PolicyRow{Domain: domainIdentity, Policy: "Authentication method and SSO", Enterprise: "Management Console", Status: "Manual check"})
-		return
-	}
-	if e.SAML.ok() && weakSAMLAlgorithm(e.SAML.Value) {
-		b.add(Finding{
-			ID: "IAM-SAML-WEAK-ALGORITHM", Domain: domainIdentity, Severity: severityMedium,
-			Title:          "SAML identity provider uses SHA-1",
-			Detail:         fmt.Sprintf("Signature method %q, digest method %q.", e.SAML.Value.SignatureMethod, e.SAML.Value.DigestMethod),
-			Recommendation: "Configure the identity provider and GitHub to use SHA-256 or stronger signature and digest methods.",
-		})
-	}
-
-	if d.managedUsers() {
-		status := "OK"
-		value := "Configured: " + idp
-		if idp == "" {
-			switch {
-			case !e.SAML.ok() && !e.OIDC.ok():
-				status, value = "Not evaluated", "Unknown"
-				b.gap("Identity provider (SSO)", "", e.SAML.Err)
-			default:
-				status, value = "Gap", "No identity provider found"
-				b.add(Finding{
-					ID: "IAM-EMU-NO-IDP", Domain: domainIdentity, Severity: severityHigh,
-					Title:          "No identity provider configuration found for a managed-user enterprise",
-					Recommendation: "Configure and enforce single sign-on with your identity provider.",
-				})
-			}
-		}
-		b.row(PolicyRow{Domain: domainIdentity, Policy: "Single sign-on through an identity provider", Enterprise: value, Enforced: status == "OK", Status: status})
-		return
-	}
 
 	groupErr := firstGroupError(e.SAMLGroups)
 	orgSummary := summarizeGroups(e.SAMLGroups)
@@ -245,9 +179,6 @@ func (b *builder) evalSCIM() {
 			return
 		}
 		b.gap("SCIM provisioning", "", e.SCIM.Err)
-		if d.EMU {
-			b.manual(manualSCIMHealth, "The SCIM API could not be read ("+describeError(e.SCIM.Err)+"); confirm provisioning in your identity provider.")
-		}
 		return
 	}
 	n := e.SCIM.Value.TotalResults
@@ -274,36 +205,30 @@ func (b *builder) evalIPAllowList() {
 		return
 	}
 	enabled := e.IPEnabled.Value == "ENABLED"
-	entries := 0
-	active := 0
 	var broad []string
 	if e.IPEntries.ok() {
-		entries = e.IPEntries.Value.TotalCount
 		for _, entry := range e.IPEntries.Value.Nodes {
-			if entry.IsActive {
-				active++
-				if broadIPEntry(entry.AllowListValue) {
-					broad = append(broad, entry.AllowListValue)
-				}
+			if entry.IsActive && broadIPEntry(entry.AllowListValue) {
+				broad = append(broad, entry.AllowListValue)
 			}
 		}
-		b.inv(domainIdentity, "IP allow list entries", "Enterprise", entries, fmt.Sprintf("%d active", active))
 	} else {
 		b.gap("IP allow list entries", "", e.IPEntries.Err)
 	}
 
 	status := statusEnabled
-	detail := fmt.Sprintf("%d entries (%d active)", entries, active)
+	var details []string
 	if !enabled {
-		status, detail = statusNotConfigured, "The enterprise IP allow list is disabled"
+		status = statusNotConfigured
+		details = append(details, "The enterprise IP allow list is disabled")
 	}
 	if e.IPApps.ok() {
-		detail += "; allow list for installed GitHub Apps: " + strings.ToLower(e.IPApps.Value)
+		details = append(details, "allow list for installed GitHub Apps: "+strings.ToLower(e.IPApps.Value))
 	}
 	if e.IPUser.ok() && b.d.managedUsers() {
-		detail += "; user-level enforcement: " + strings.ToLower(e.IPUser.Value)
+		details = append(details, "user-level enforcement: "+strings.ToLower(e.IPUser.Value))
 	}
-	b.optional("IP allow list (enterprise)", status, detail)
+	b.optional("IP allow list (enterprise)", status, strings.Join(details, "; "))
 
 	policyStatus := "OK"
 	if !enabled {
@@ -327,38 +252,6 @@ func (b *builder) evalIPAllowList() {
 		})
 	}
 	b.row(PolicyRow{Domain: domainIdentity, Policy: "IP allow list", Enterprise: status, Enforced: enabled, Status: policyStatus})
-}
-
-func (b *builder) evalDomains() {
-	e := b.ent
-	if e.Domains.ok() {
-		verified := 0
-		for _, dom := range e.Domains.Value.Nodes {
-			if dom.IsVerified {
-				verified++
-			}
-		}
-		b.inv(domainIdentity, "Verified domains", "Enterprise", verified, fmt.Sprintf("%d of %d domains verified", verified, e.Domains.Value.TotalCount))
-	} else {
-		b.gap("Verified domains", "", e.Domains.Err)
-	}
-	if !e.Notify.ok() {
-		b.gap("Email notification restriction", "", e.Notify.Err)
-		return
-	}
-	enabled := e.Notify.Value == "ENABLED"
-	status := statusEnabled
-	if !enabled {
-		status = statusNotConfigured
-		if !b.orgsReviewed() {
-			b.add(Finding{
-				ID: "POL-NOTIFICATION-RESTRICTION", Domain: domainPolicy, Severity: severityLow,
-				Title:          "Email notifications are not restricted to verified domains at the enterprise level",
-				Recommendation: "Restrict notification delivery to verified or approved domains so repository content is not mailed to personal addresses.",
-			})
-		}
-	}
-	b.optional("Restrict email notifications to verified domains (enterprise)", status, "")
 }
 
 // -----------------------------------------------------------------------------

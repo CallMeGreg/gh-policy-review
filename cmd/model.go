@@ -164,8 +164,6 @@ const (
 	linkSettings = "settings" // the exact enterprise settings page
 	linkOverview = "overview" // the enterprise overview; follow Where from there
 	linkConsole  = "console"  // the GitHub Enterprise Server Management Console
-	linkAPI      = "api"      // a public API endpoint
-	linkExternal = "external" // outside GitHub, so there is no link
 )
 
 // ManualCheck is a control that has to be confirmed by hand because no REST or
@@ -202,19 +200,17 @@ type RulesetReport struct {
 
 // OrgScorecard is the per-organization summary row.
 type OrgScorecard struct {
-	Org               string         `json:"org"`
-	Members           int            `json:"members"`
-	Owners            int            `json:"owners"`
-	OutsideCollabs    int            `json:"outsideCollaborators"`
-	Repositories      int            `json:"repositories"`
-	Installations     int            `json:"appInstallations"`
-	RiskyInstalls     int            `json:"appsWithExcessivePermissions"`
-	FineGrainedPATs   int            `json:"fineGrainedPATs"`
-	SelfHostedRunners int            `json:"selfHostedRunners"`
-	Webhooks          int            `json:"webhooks"`
-	DefaultBranchPct  float64        `json:"defaultBranchCoverageProvenPercent"`
-	CoverageKnown     bool           `json:"rulesetCoverageEvaluated"`
-	Findings          map[string]int `json:"findingsBySeverity"`
+	Org              string         `json:"org"`
+	Members          int            `json:"members"`
+	Owners           int            `json:"owners"`
+	OutsideCollabs   int            `json:"outsideCollaborators"`
+	Repositories     int            `json:"repositories"`
+	Installations    int            `json:"appInstallations"`
+	RiskyInstalls    int            `json:"appsWithExcessivePermissions"`
+	FineGrainedPATs  int            `json:"fineGrainedPATs"`
+	DefaultBranchPct float64        `json:"defaultBranchCoverageProvenPercent"`
+	CoverageKnown    bool           `json:"rulesetCoverageEvaluated"`
+	Findings         map[string]int `json:"findingsBySeverity"`
 }
 
 // Metadata describes the run that produced the report.

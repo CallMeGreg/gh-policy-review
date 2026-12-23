@@ -18,7 +18,7 @@ var RootCmd = &cobra.Command{
 For each policy the enterprise level setting is read first. Where the enterprise
 does not enforce a policy, the organization level settings are reviewed instead.
 The report highlights concerning gaps and excessive permissions, counts the apps,
-tokens, runners and other objects found, shows which optional monitoring settings
+tokens, secrets and other objects found, shows which optional monitoring settings
 are on, links each setting that no API exposes to the page where it can be
 confirmed, and ends with a checklist of the remaining manual controls.
 
