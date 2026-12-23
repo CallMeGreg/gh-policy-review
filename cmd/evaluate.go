@@ -21,7 +21,6 @@ type builder struct {
 	ent    *enterpriseData
 	orgs   []*orgData
 	report *Report
-	now    time.Time
 
 	aggs       map[string]*aggregated
 	aggOrder   []string
@@ -213,7 +212,6 @@ func (b *builder) sortedScorecards() []*OrgScorecard {
 // inputs so it can be tested with synthetic data.
 func Evaluate(d Deployment, opts collectOptions, ent *enterpriseData, orgs []*orgData, generatedAt time.Time, version string) *Report {
 	b := newBuilder(d, opts, ent, orgs)
-	b.now = generatedAt
 
 	b.evalEnterpriseIdentity()
 	b.evalPolicies()

@@ -310,8 +310,6 @@ func (f *fakeEnterprise) rest(path string, out interface{}) (bool, error) {
 		return body(`[]`)
 	case strings.HasPrefix(path, "enterprises/acme/license-compliance/policies/default"):
 		return body(`{"licenses":{"allowed":[{"spdx_id":"MIT"}]},"packages":[]}`)
-	case strings.HasPrefix(path, "enterprises/acme/actions/oidc/customization/properties/repo"):
-		return body(`[{"custom_property_name":"environment","inclusion_source":"enterprise"}]`)
 	case strings.HasPrefix(path, "enterprises/acme/"):
 		return true, &api.HTTPError{StatusCode: 404, Message: "Not Found"}
 	case strings.HasPrefix(path, "orgs/alpha/members"):
@@ -363,9 +361,6 @@ func TestCollectAndEvaluateAgainstAFakeEnterprise(t *testing.T) {
 	}
 	if f := findFinding(r, "MON-SECURITY-CONTACT"); f == nil {
 		t.Error("an empty security contact must be flagged")
-	}
-	if inv := findInventory(r, "OIDC custom repository property inclusions (enterprise level)"); inv == nil || inv.Count != 1 {
-		t.Errorf("OIDC inclusions = %+v", inv)
 	}
 	if opt := findOptional(r, "License compliance policy"); opt == nil || opt.Status != "Enabled" {
 		t.Errorf("license policy = %+v", opt)

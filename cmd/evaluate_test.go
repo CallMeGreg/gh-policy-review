@@ -243,25 +243,13 @@ func TestOrganizationGroupFailureIsNotEvaluatedNotAGap(t *testing.T) {
 }
 
 func TestManagedUsersSkipTwoFactorChecks(t *testing.T) {
-	build := func() *enterpriseData {
-		e := baseEnterprise()
-		e.TFADisabled = loginNodes(5)
-		e.Policies = []policyData{policyWith(t, "two-factor-required", noPolicy, "")}
-		return e
-	}
+	e := baseEnterprise()
+	e.Policies = []policyData{policyWith(t, "two-factor-required", noPolicy, "")}
 
-	managed := evaluate(managedDeployment(), build())
-	if findFinding(managed, "IAM-2FA-DISABLED-USERS") != nil {
-		t.Error("managed users sign in through the identity provider; GitHub 2FA findings do not apply")
-	}
+	managed := evaluate(managedDeployment(), e)
 	row := findRow(managed, specByID(t, "two-factor-required").Title)
 	if row == nil || row.Status != "N/A" {
 		t.Errorf("two-factor policy must be N/A for managed users: %+v", row)
-	}
-
-	standard := evaluate(cloudDeployment(), build())
-	if f := findFinding(standard, "IAM-2FA-DISABLED-USERS"); f == nil || f.Severity != severityHigh {
-		t.Errorf("want a High finding for standard users, got %+v", f)
 	}
 }
 
@@ -525,39 +513,7 @@ func TestSSOCredentialsAreLabelledAsSSOAuthorizedOnly(t *testing.T) {
 	}
 }
 
-func TestOIDCPropertyInclusionCounts(t *testing.T) {
-	e := baseEnterprise()
-	e.OIDCProperties = okResult([]oidcPropertyInclusion{
-		{CustomPropertyName: "environment", InclusionSource: "enterprise"},
-		{CustomPropertyName: "team", InclusionSource: "enterprise"},
-	})
-	o := baseOrg("alpha")
-	o.OIDCProperties = okResult([]oidcPropertyInclusion{
-		{CustomPropertyName: "environment", InclusionSource: "enterprise"},
-		{CustomPropertyName: "cost-center", InclusionSource: "organization"},
-	})
-	r := evaluate(cloudDeployment(), e, o)
-
-	if inv := findInventory(r, "OIDC custom repository property inclusions (enterprise level)"); inv == nil || inv.Count != 2 {
-		t.Errorf("enterprise inclusions = %+v", inv)
-	}
-	if inv := findInventory(r, "OIDC custom repository property inclusions defined by organizations"); inv == nil || inv.Count != 1 {
-		t.Errorf("organization inclusions = %+v, want only the organization-sourced property", inv)
-	}
-	issuer := findManual(r, manualOIDCIssuer)
-	if issuer == nil || issuer.URL != "https://github.com/enterprises/acme/settings/actions/oidc-configuration" || !strings.Contains(issuer.Review, "cloud provider") {
-		t.Errorf("the issuer and trust policies have no API and must stay manual: %+v", issuer)
-	}
-
-	server := evaluate(serverDeployment(), baseEnterprise())
-	if findInventory(server, "OIDC custom repository property inclusions (enterprise level)") != nil {
-		t.Error("OIDC property inclusions are not available on GitHub Enterprise Server")
-	}
-}
-
 func TestWebhookAndPATFindings(t *testing.T) {
-	longAgo := "2025-01-01T00:00:00Z"
-	recent := "2026-02-20T00:00:00Z"
 	expires := "2026-06-01T00:00:00Z"
 	o := baseOrg("alpha")
 	o.Webhooks = okResult(pageList[webhook]{Total: 3, Items: []webhook{
@@ -566,8 +522,8 @@ func TestWebhookAndPATFindings(t *testing.T) {
 		hook("https://hooks.example.com/ok2", "s3cret", "1"),
 	}})
 	o.PATs = okResult(pageList[patGrant]{Total: 2, Items: []patGrant{
-		{RepositorySelection: "all", TokenLastUsedAt: &longAgo, Permissions: map[string]map[string]string{"organization": {"organization_administration": "write"}}},
-		{RepositorySelection: "subset", TokenExpiresAt: &expires, TokenLastUsedAt: &recent, Permissions: map[string]map[string]string{"repository": {"contents": "read"}}},
+		{RepositorySelection: "all", Permissions: map[string]map[string]string{"organization": {"organization_administration": "write"}}},
+		{RepositorySelection: "subset", TokenExpiresAt: &expires, Permissions: map[string]map[string]string{"repository": {"contents": "read"}}},
 	}})
 	r := evaluate(cloudDeployment(), baseEnterprise(), o)
 
@@ -577,7 +533,6 @@ func TestWebhookAndPATFindings(t *testing.T) {
 		"IAM-PAT-ADMIN-PERMISSIONS": severityHigh,
 		"IAM-PAT-NO-EXPIRY":         severityMedium,
 		"IAM-PAT-ALL-REPOS":         severityLow,
-		"IAM-PAT-STALE":             severityLow,
 	}
 	for id, sev := range want {
 		if f := findFinding(r, id); f == nil || f.Severity != sev {
@@ -587,7 +542,7 @@ func TestWebhookAndPATFindings(t *testing.T) {
 	if f := findFinding(r, "MON-WEBHOOK-INSECURE"); f != nil && strings.Contains(f.Detail, "token-in-path") {
 		t.Errorf("webhook paths may contain secrets and must not be reported: %q", f.Detail)
 	}
-	if len(r.Organizations) != 1 || r.Organizations[0].Webhooks != 3 || r.Organizations[0].FineGrainedPATs != 2 {
+	if len(r.Organizations) != 1 || r.Organizations[0].FineGrainedPATs != 2 {
 		t.Errorf("scorecard = %+v", r.Organizations)
 	}
 }
@@ -614,7 +569,7 @@ func TestRulesetCoverageFindings(t *testing.T) {
 	t.Run("full proven coverage raises nothing", func(t *testing.T) {
 		r := evaluate(cloudDeployment(), baseEnterprise(), build(
 			newRuleset(t, rsOpts{Name: "default branches", NameInclude: allRepos, RefInclude: []string{"~DEFAULT_BRANCH"}})))
-		for _, id := range []string{"POL-RULESET-NO-COVERAGE", "POL-RULESET-LOW-COVERAGE", "POL-RULESET-COVERAGE-UNKNOWN"} {
+		for _, id := range []string{"POL-RULESET-NO-COVERAGE", "POL-RULESET-LOW-COVERAGE"} {
 			if f := findFinding(r, id); f != nil {
 				t.Errorf("unexpected %s: %+v", id, f)
 			}
@@ -648,11 +603,10 @@ func TestRulesetCoverageFindings(t *testing.T) {
 		o := build(newRuleset(t, rsOpts{Name: "main only", NameInclude: allRepos, RefInclude: []string{"refs/heads/main"}}))
 		o.RepoList = unknown
 		r := evaluate(cloudDeployment(), baseEnterprise(), o)
-		if f := findFinding(r, "POL-RULESET-NO-COVERAGE"); f != nil {
-			t.Errorf("unknown default branches must not be a confirmed gap: %+v", f)
-		}
-		if f := findFinding(r, "POL-RULESET-COVERAGE-UNKNOWN"); f == nil || f.Severity != severityInfo {
-			t.Errorf("want an Info finding for the unknown coverage, got %+v", f)
+		for _, f := range r.Findings {
+			if strings.HasPrefix(f.ID, "POL-RULESET-") {
+				t.Errorf("unknown coverage must not raise a coverage finding: %+v", f)
+			}
 		}
 		if r.Organizations[0].CoverageKnown {
 			t.Error("coverage with unknown repositories must not be flagged as fully known")
@@ -733,17 +687,14 @@ func TestChecklistFollowsTheDeployment(t *testing.T) {
 	}
 
 	cloud := controls(cloudDeployment())
-	for _, want := range []string{"Package firewall", "Require SAML single sign-on", "Enterprise level Actions OIDC issuer", "Audit log: include source IP addresses", "Audit log: API request events", "Deploy keys and SSH keys"} {
+	for _, want := range []string{"Package firewall", "Require SAML single sign-on", "Audit log: include source IP addresses", "Audit log: API request events", "Deploy keys and SSH keys"} {
 		if !strings.Contains(cloud, want) {
 			t.Errorf("GHEC checklist is missing %q", want)
 		}
 	}
-	if strings.Contains(cloud, "SCIM provisioning health") {
-		t.Error("SCIM health applies to managed users only")
-	}
 
 	managed := controls(managedDeployment())
-	if !strings.Contains(managed, "SCIM provisioning health") || strings.Contains(managed, "Require SAML single sign-on") {
+	if strings.Contains(managed, "Require SAML single sign-on") {
 		t.Errorf("managed checklist is wrong:\n%s", managed)
 	}
 
@@ -751,7 +702,7 @@ func TestChecklistFollowsTheDeployment(t *testing.T) {
 	if strings.Contains(server, "Package firewall") || strings.Contains(server, "Enterprise-owned GitHub Apps") {
 		t.Errorf("cloud-only controls must not appear for GHES:\n%s", server)
 	}
-	if !strings.Contains(server, "Authentication method, built-in accounts and site administrators") {
+	if !strings.Contains(server, "Built-in accounts and site administrators") {
 		t.Errorf("GHES checklist is missing the server controls:\n%s", server)
 	}
 
@@ -775,8 +726,8 @@ func TestChecklistFollowsTheDeployment(t *testing.T) {
 				t.Errorf("%s repeats its reason in the review text: %q", item.ID, sentence)
 			}
 		}
-		if (item.URL == "") != (item.LinkType == linkExternal) {
-			t.Errorf("only checks outside GitHub may have no link: %+v", item)
+		if item.URL == "" {
+			t.Errorf("every checklist item needs a link: %+v", item)
 		}
 	}
 }
@@ -790,7 +741,7 @@ func TestManualReviewLinksAndAppendixDedupe(t *testing.T) {
 			t.Errorf("%s: a raised manual check needs a reason", m.ID)
 		}
 	}
-	for _, id := range []string{manualSourceIP, manualAPIRequests, manualPackageFirewall, manualOIDCIssuer, manualEnterpriseApps} {
+	for _, id := range []string{manualSourceIP, manualAPIRequests, manualPackageFirewall, manualEnterpriseApps} {
 		if !listed[id] {
 			t.Errorf("%s must be under Requires manual review on GHEC", id)
 		}
@@ -807,16 +758,10 @@ func TestManualReviewLinksAndAppendixDedupe(t *testing.T) {
 		t.Error("the remaining manual controls must stay in the appendix")
 	}
 
-	// Data residency: settings links use the tenant host; the IP ranges come
-	// from the tenant's API host.
+	// Data residency: settings links use the tenant host.
 	dr := evaluate(managedDeployment(), baseEnterprise())
 	if m := findManual(dr, manualSourceIP); m == nil || m.URL != "https://octo.ghe.com/enterprises/acme/settings/audit-log/event_settings" {
 		t.Errorf("data residency link = %+v", m)
-	}
-	for _, item := range dr.Checklist {
-		if item.ID == "github-ip-ranges" && item.URL != "https://api.octo.ghe.com/meta" {
-			t.Errorf("data residency meta link = %q", item.URL)
-		}
 	}
 
 	// GHES: appliance controls link to the Management Console.
@@ -832,9 +777,6 @@ func TestManualReviewLinksAndAppendixDedupe(t *testing.T) {
 	}
 	if console == 0 {
 		t.Error("GHES checks must link to the Management Console")
-	}
-	if got := (siteLinks{Host: "ghes.example.com"}).metaURL(); got != "https://ghes.example.com/api/v3/meta" {
-		t.Errorf("GHES meta URL = %q", got)
 	}
 
 	// The slug is escaped in links.
@@ -853,13 +795,11 @@ func TestOptionalStatusTones(t *testing.T) {
 	}
 }
 
-func TestTerminalManualReviewIncludesExternalSteps(t *testing.T) {
+func TestTerminalManualReviewIncludesLinks(t *testing.T) {
 	var out bytes.Buffer
 	pterm.SetDefaultOutput(&out)
 	t.Cleanup(func() { pterm.SetDefaultOutput(os.Stdout) })
-	e := baseEnterprise()
-	e.SCIM = failResult[scimList](errForbidden)
-	if err := PrintTerminalSummary(evaluate(managedDeployment(), e), 15); err != nil {
+	if err := PrintTerminalSummary(evaluate(managedDeployment(), baseEnterprise()), 15); err != nil {
 		t.Fatal(err)
 	}
 	_, manual, ok := strings.Cut(out.String(), "Requires manual review")
@@ -867,9 +807,8 @@ func TestTerminalManualReviewIncludesExternalSteps(t *testing.T) {
 		t.Fatalf("missing manual review section: %s", out.String())
 	}
 	for _, want := range []string{
-		"https://octo.ghe.com/enterprises/acme/settings/actions/oidc-configuration",
-		"Confirm trust policies with each cloud provider",
-		"identity provider's provisioning logs",
+		"https://octo.ghe.com/enterprises/acme/settings/audit-log/event_settings",
+		"https://octo.ghe.com/enterprises/acme/settings/policies/package_firewall",
 	} {
 		if !strings.Contains(manual, want) {
 			t.Errorf("missing %q in terminal manual review: %s", want, manual)
@@ -946,7 +885,7 @@ func TestReportRendering(t *testing.T) {
 		t.Errorf("summary, manual review or checklist missing: %+v", decoded)
 	}
 	for _, m := range decoded.Manual {
-		if m.ID == "" || m.LinkType == "" || (m.URL == "" && m.LinkType != linkExternal) {
+		if m.ID == "" || m.LinkType == "" || m.URL == "" {
 			t.Errorf("manual review entries need an id, link type and URL: %+v", m)
 		}
 	}

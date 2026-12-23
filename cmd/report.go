@@ -232,10 +232,6 @@ func (m ManualCheck) linkHint() string {
 		return "enterprise overview; follow the path in Where"
 	case linkConsole:
 		return "Management Console"
-	case linkAPI:
-		return "GitHub meta API"
-	case linkExternal:
-		return "outside GitHub, no link"
 	}
 	return ""
 }
@@ -251,7 +247,7 @@ func mdManualLink(m ManualCheck) string {
 	return link
 }
 
-const manualReviewIntro = "The review could not verify these settings automatically. Use the links for GitHub settings and check any external controls with the providers listed below."
+const manualReviewIntro = "The review could not verify these settings automatically. Use the links to confirm each one in GitHub."
 
 func renderManualReview(sb *strings.Builder, r *Report) {
 	sb.WriteString("## Requires manual review\n\n")
@@ -329,12 +325,11 @@ func renderScorecards(sb *strings.Builder, r *Report) {
 		}
 		rows = append(rows, []string{
 			o.Org, fmt.Sprint(o.Members), fmt.Sprint(o.Owners), fmt.Sprint(o.OutsideCollabs), fmt.Sprint(o.Repositories),
-			fmt.Sprintf("%d (%d risky)", o.Installations, o.RiskyInstalls), fmt.Sprint(o.FineGrainedPATs),
-			fmt.Sprint(o.SelfHostedRunners), fmt.Sprint(o.Webhooks), coverage,
+			fmt.Sprintf("%d (%d risky)", o.Installations, o.RiskyInstalls), fmt.Sprint(o.FineGrainedPATs), coverage,
 			fmt.Sprintf("%d / %d / %d", o.Findings["Critical"], o.Findings["High"], o.Findings["Medium"]),
 		})
 	}
-	mdTable(sb, []string{"Organization", "Members", "Owners", "Outside collaborators", "Repositories", "App installations (org level)", "Fine-grained PATs", "Self-hosted runners", "Webhooks", "Default branch ruleset coverage", "Critical / High / Medium"}, rows)
+	mdTable(sb, []string{"Organization", "Members", "Owners", "Outside collaborators", "Repositories", "App installations (org level)", "Fine-grained PATs", "Default branch ruleset coverage", "Critical / High / Medium"}, rows)
 }
 
 func renderNotEvaluated(sb *strings.Builder, r *Report) {
@@ -356,7 +351,7 @@ func renderNotEvaluated(sb *strings.Builder, r *Report) {
 }
 
 // accessUsedText describes the token access the review uses (Appendix B).
-const accessUsedText = "The review only reads data (GraphQL queries and REST GET requests). Typical token scopes: read:enterprise (enterprise GraphQL), admin:enterprise (enterprise Actions policies), manage_runners:enterprise, read:audit_log (audit log streams), scim:enterprise, read:org, admin:org (organization rulesets, IP allow lists), manage_runners:org, admin:org_hook, and read:network_configurations. The authenticated user must be an enterprise owner for enterprise settings."
+const accessUsedText = "The review only reads data (GraphQL queries and REST GET requests). Typical token scopes: read:enterprise (enterprise GraphQL), admin:enterprise (enterprise Actions policies), manage_runners:enterprise, read:audit_log (audit log streams), scim:enterprise, read:org, admin:org (organization rulesets, IP allow lists), manage_runners:org and admin:org_hook. The authenticated user must be an enterprise owner for enterprise settings."
 
 const appendixIntro = "Controls below have no REST or GraphQL API (or no documented one), so they cannot be assessed automatically. Items already listed under Requires manual review are not repeated here."
 

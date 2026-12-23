@@ -849,12 +849,11 @@ func (p *pdfDoc) scorecards() {
 		}
 		rows = append(rows, []pdfCell{
 			cell(o.Org), cell(fmt.Sprint(o.Members)), cell(fmt.Sprint(o.Owners)), cell(fmt.Sprint(o.OutsideCollabs)), cell(fmt.Sprint(o.Repositories)),
-			cell(fmt.Sprintf("%d (%d risky)", o.Installations, o.RiskyInstalls)), cell(fmt.Sprint(o.FineGrainedPATs)),
-			cell(fmt.Sprint(o.SelfHostedRunners)), cell(fmt.Sprint(o.Webhooks)), cell(coverage),
+			cell(fmt.Sprintf("%d (%d risky)", o.Installations, o.RiskyInstalls)), cell(fmt.Sprint(o.FineGrainedPATs)), cell(coverage),
 			cell(fmt.Sprintf("%d / %d / %d", o.Findings["Critical"], o.Findings["High"], o.Findings["Medium"])),
 		})
 	}
-	p.table([]pdfCol{{"Organization", 14, ""}, {"Members", 7, "R"}, {"Owners", 7, "R"}, {"Outside collaborators", 9, "R"}, {"Repositories", 9, "R"}, {"App installations (org level)", 11, "R"}, {"Fine-grained PATs", 10, "R"}, {"Self-hosted runners", 8, "R"}, {"Webhooks", 8, "R"}, {"Default branch ruleset coverage", 9, "R"}, {"Critical / High / Medium", 9, "C"}}, rows)
+	p.table([]pdfCol{{"Organization", 14, ""}, {"Members", 7, "R"}, {"Owners", 7, "R"}, {"Outside collaborators", 9, "R"}, {"Repositories", 9, "R"}, {"App installations (org level)", 11, "R"}, {"Fine-grained PATs", 10, "R"}, {"Default branch ruleset coverage", 9, "R"}, {"Critical / High / Medium", 9, "C"}}, rows)
 }
 
 func (p *pdfDoc) notEvaluated() {

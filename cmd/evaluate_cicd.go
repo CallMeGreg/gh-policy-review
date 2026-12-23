@@ -240,18 +240,12 @@ func (b *builder) evalEnterpriseActions() {
 
 	if e.ActionsPermissions.ok() {
 		p := e.ActionsPermissions.Value
-		b.inv(domainCICD, "Organizations allowed to use Actions", "Enterprise", 0, p.EnabledOrganizations)
 		b.row(PolicyRow{Domain: domainCICD, Policy: "Allowed actions and reusable workflows", Enterprise: strings.ReplaceAll(p.AllowedActions, "_", " "),
 			Enforced: p.AllowedActions != "all", Orgs: orgNote, Status: statusFromSeverity(issueSeverity(issues, "CICD-ACTIONS-ALLOW-ALL", "CICD-ACTIONS-ALLOW-WILDCARD"))})
 		b.row(PolicyRow{Domain: domainCICD, Policy: "Require actions pinned to a full commit SHA", Enterprise: yesNo(p.ShaPinningRequired),
 			Enforced: p.ShaPinningRequired, Orgs: orgNote, Status: statusFromSeverity(issueSeverity(issues, "CICD-ACTIONS-SHA-PINNING"))})
 	} else {
 		b.row(PolicyRow{Domain: domainCICD, Policy: "Allowed actions and reusable workflows", Enterprise: "Unknown", Status: "Not evaluated"})
-	}
-	if e.ActionsSelected.ok() {
-		s := e.ActionsSelected.Value
-		b.inv(domainCICD, "Allowed action patterns", "Enterprise", len(s.PatternsAllowed),
-			fmt.Sprintf("GitHub-owned allowed: %s; verified creators allowed: %s", yesNo(s.GithubOwnedAllowed), yesNo(s.VerifiedAllowed)))
 	}
 	if e.ActionsWorkflow.ok() {
 		w := e.ActionsWorkflow.Value
@@ -275,34 +269,6 @@ func (b *builder) evalEnterpriseActions() {
 	} else {
 		b.row(PolicyRow{Domain: domainCICD, Policy: "Run workflows from fork pull requests in private repositories", Enterprise: "Unknown", Status: "Not evaluated"})
 	}
-
-	if e.ActionsSelfHosted.ok() {
-		disabled := e.ActionsSelfHosted.Value.DisableForAllOrgs
-		b.row(PolicyRow{Domain: domainNetwork, Policy: "Self-hosted runners disabled for all organizations", Enterprise: yesNo(disabled), Enforced: disabled, Status: "OK"})
-	} else {
-		b.gap("Self-hosted runner policy", "", e.ActionsSelfHosted.Err)
-	}
-	if e.ActionsRetention.ok() {
-		r := e.ActionsRetention.Value
-		b.inv(domainCICD, "Artifact and log retention (days)", "Enterprise", r.Days, fmt.Sprintf("maximum allowed %d", r.MaximumAllowedDays))
-	} else {
-		b.gap("Artifact and log retention", "", e.ActionsRetention.Err)
-	}
-	if e.OIDCProperties.ok() {
-		names := make([]string, 0, len(e.OIDCProperties.Value))
-		for _, p := range e.OIDCProperties.Value {
-			names = append(names, p.CustomPropertyName)
-		}
-		b.inv(domainCICD, "OIDC custom repository property inclusions (enterprise level)", "Enterprise", len(names), joinLimited(names, 10))
-		status, detail := statusEnabled, fmt.Sprintf("%d repository custom propert(ies) included in OIDC tokens: %s", len(names), joinLimited(names, 10))
-		if len(names) == 0 {
-			status, detail = statusNotConfigured, "No repository custom properties are added to OIDC tokens at the enterprise level"
-		}
-		b.optional("Actions OIDC custom property claims (enterprise)", status, detail)
-	} else {
-		b.gap("OIDC custom property inclusions (enterprise)", "", e.OIDCProperties.Err)
-	}
-	b.manual(manualOIDCIssuer, "")
 }
 
 func yesNo(v bool) string {
@@ -316,27 +282,16 @@ func yesNo(v bool) string {
 // Runners and network architecture
 // -----------------------------------------------------------------------------
 
-type runnerStats struct {
-	Groups     int
-	SelfHosted int
-	Persistent int
-	Hosted     int
-	Network    int
-}
-
 type runnerView struct {
 	Level   string // "enterprise" or "organization"
 	Groups  result[pageList[runnerGroup]]
 	Runners result[pageList[runner]]
-	Hosted  result[pageList[hostedRunner]]
-	Network result[pageList[networkConfiguration]]
 }
 
-func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
+func runnerIssues(v runnerView) ([]actionIssue, []checkGap) {
 	var (
 		issues []actionIssue
 		gaps   []checkGap
-		stats  runnerStats
 	)
 	note := func(check string, err error) {
 		if err != nil && !skipped(err) {
@@ -349,13 +304,10 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 
 	note("Self-hosted runners", v.Runners.Err)
 	note("Runner groups", v.Groups.Err)
-	note("GitHub-hosted larger runners", v.Hosted.Err)
-	note("Hosted compute network configurations", v.Network.Err)
 
 	perGroup := map[int]int{}
 	if v.Runners.ok() {
 		known, persistent := 0, 0
-		stats.SelfHosted = v.Runners.Value.Total
 		for _, r := range v.Runners.Value.Items {
 			perGroup[r.RunnerGroupID]++
 			if r.Ephemeral != nil {
@@ -365,7 +317,6 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 				}
 			}
 		}
-		stats.Persistent = persistent
 		if persistent > 0 {
 			issue("NET-RUNNER-PERSISTENT", severityLow, "Self-hosted runners are not ephemeral",
 				fmt.Sprintf("%d of %d self-hosted runners reuse their environment between jobs.", persistent, known),
@@ -374,7 +325,6 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 	}
 
 	if v.Groups.ok() {
-		stats.Groups = v.Groups.Value.Total
 		var publicGroups []string
 		severity := severityMedium
 		for _, g := range v.Groups.Value.Items {
@@ -405,46 +355,16 @@ func runnerIssues(v runnerView) ([]actionIssue, []checkGap, runnerStats) {
 				"Do not let public repositories use self-hosted runners: anyone can open a pull request that runs code on them.")
 		}
 	}
-	if v.Hosted.ok() {
-		stats.Hosted = v.Hosted.Value.Total
-	}
-	if v.Network.ok() {
-		stats.Network = v.Network.Value.Total
-	}
-	return issues, gaps, stats
+	return issues, gaps
 }
 
 func (b *builder) evalEnterpriseRunners() {
 	e := b.ent
-	issues, gaps, stats := runnerIssues(runnerView{Level: "enterprise", Groups: e.RunnerGroups, Runners: e.Runners, Hosted: e.HostedRunners, Network: e.NetworkConfigs})
+	issues, gaps := runnerIssues(runnerView{Level: "enterprise", Groups: e.RunnerGroups, Runners: e.Runners})
 	for _, g := range gaps {
 		b.gap(g.Check, "", g.Err)
 	}
 	for _, i := range issues {
 		b.add(Finding{ID: i.ID, Domain: i.Domain, Severity: i.Severity, Title: i.Title, Detail: i.Detail, Recommendation: i.Recommendation})
-	}
-	if e.RunnerGroups.ok() {
-		b.inv(domainNetwork, "Enterprise runner groups", "Enterprise", stats.Groups, "")
-	}
-	if e.Runners.ok() {
-		b.inv(domainNetwork, "Enterprise self-hosted runners", "Enterprise", stats.SelfHosted,
-			fmt.Sprintf("%d not ephemeral", stats.Persistent))
-	}
-	if e.HostedRunners.ok() {
-		public := 0
-		for _, r := range e.HostedRunners.Value.Items {
-			if r.PublicIPEnabled {
-				public++
-			}
-		}
-		b.inv(domainNetwork, "Enterprise GitHub-hosted larger runners", "Enterprise", stats.Hosted, fmt.Sprintf("%d with static public IPs", public))
-	}
-	if e.NetworkConfigs.ok() {
-		b.inv(domainNetwork, "Hosted compute network configurations", "Enterprise", stats.Network, "Private networking (Azure virtual networks) for hosted runners")
-		status, detail := statusEnabled, fmt.Sprintf("%d network configuration(s)", stats.Network)
-		if stats.Network == 0 {
-			status, detail = statusNotConfigured, "No hosted compute network configurations at the enterprise"
-		}
-		b.optional("Private networking for GitHub-hosted runners (enterprise)", status, detail)
 	}
 }

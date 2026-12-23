@@ -53,9 +53,7 @@ type patGrant struct {
 	} `json:"owner"`
 	RepositorySelection string                       `json:"repository_selection"`
 	Permissions         map[string]map[string]string `json:"permissions"`
-	TokenExpired        bool                         `json:"token_expired"`
 	TokenExpiresAt      *string                      `json:"token_expires_at"`
-	TokenLastUsedAt     *string                      `json:"token_last_used_at"`
 }
 
 type credentialAuthorization struct {
@@ -86,18 +84,9 @@ type orgRoles struct {
 	} `json:"roles"`
 }
 
-type oidcSubTemplate struct {
-	IncludeClaimKeys    []string `json:"include_claim_keys"`
-	UseImmutableSubject *bool    `json:"use_immutable_subject"`
-}
-
 type orgSecret struct {
 	Name       string `json:"name"`
 	Visibility string `json:"visibility"`
-}
-
-type countOnly struct {
-	TotalCount int `json:"total_count"`
 }
 
 type branchRef struct {
@@ -126,20 +115,18 @@ type repoProperties struct {
 type orgData struct {
 	Org Organization
 
-	Repos       result[totalNodes[json.RawMessage]]
-	Members     result[totalNodes[json.RawMessage]]
-	Teams       result[totalNodes[json.RawMessage]]
-	IPEnabled   result[string]
-	IPEntries   result[totalNodes[ipEntry]]
-	IPApps      result[string]
-	Notify      result[string]
-	SAML        result[*samlProvider]
-	Rulesets    result[totalNodes[Ruleset]]
-	Outside     result[totalNodes[json.RawMessage]]
-	Owners      result[pageList[loginNode]]
-	OrgRoles    result[orgRoles]
-	SCIM        result[scimList]
-	NetworkCfgs result[pageList[networkConfiguration]]
+	Repos     result[totalNodes[json.RawMessage]]
+	Members   result[totalNodes[json.RawMessage]]
+	Teams     result[totalNodes[json.RawMessage]]
+	IPEnabled result[string]
+	IPEntries result[totalNodes[ipEntry]]
+	IPApps    result[string]
+	SAML      result[*samlProvider]
+	Rulesets  result[totalNodes[Ruleset]]
+	Outside   result[totalNodes[json.RawMessage]]
+	Owners    result[pageList[loginNode]]
+	OrgRoles  result[orgRoles]
+	SCIM      result[scimList]
 
 	ActionsPermissions  result[orgActionsPermissions]
 	ActionsWorkflow     result[workflowPermissions]
@@ -148,11 +135,7 @@ type orgData struct {
 	ActionsForkPrivate  result[forkPrivateSettings]
 	Runners             result[pageList[runner]]
 	RunnerGroups        result[pageList[runnerGroup]]
-	HostedRunners       result[pageList[hostedRunner]]
-	OIDC                result[oidcSubTemplate]
-	OIDCProperties      result[[]oidcPropertyInclusion]
 	Secrets             result[pageList[orgSecret]]
-	Variables           result[countOnly]
 
 	Installations result[pageList[installation]]
 	PATs          result[pageList[patGrant]]
@@ -249,8 +232,7 @@ func orgFragmentList() []fragment {
 		{"ipEnabled", "ipAllowListEnabledSetting"},
 		{"ipEntries", "ipAllowListEntries(first: 100) { totalCount nodes { allowListValue isActive name } }"},
 		{"ipApps", "ipAllowListForInstalledAppsEnabledSetting"},
-		{"notify", "notificationDeliveryRestrictionEnabledSetting"},
-		{"saml", "samlIdentityProvider { ssoUrl issuer digestMethod signatureMethod }"},
+		{"saml", "samlIdentityProvider { ssoUrl issuer }"},
 		{"rulesets", rulesetSelection(true)},
 	}
 }
@@ -268,7 +250,6 @@ func collectOrg(c Client, opts collectOptions, needs orgActionsNeeds, org Organi
 	data.IPEnabled = decodeFragment[string](frags, "ipEnabled")
 	data.IPEntries = decodeFragment[totalNodes[ipEntry]](frags, "ipEntries")
 	data.IPApps = decodeFragment[string](frags, "ipApps")
-	data.Notify = decodeFragment[string](frags, "notify")
 	data.SAML = decodeFragment[*samlProvider](frags, "saml")
 	data.Rulesets = decodeFragment[totalNodes[Ruleset]](frags, "rulesets")
 
@@ -297,23 +278,15 @@ func collectOrg(c Client, opts collectOptions, needs orgActionsNeeds, org Organi
 
 	data.Runners = restPages[runner](c, orgPath(login, "actions/runners"), "runners", 2000)
 	data.RunnerGroups = restPages[runnerGroup](c, orgPath(login, "actions/runner-groups"), "runner_groups", 500)
-	data.OIDC = restGet[oidcSubTemplate](c, orgPath(login, "actions/oidc/customization/sub"))
 	data.Secrets = restPages[orgSecret](c, orgPath(login, "actions/secrets"), "secrets", 1000)
-	data.Variables = restGet[countOnly](c, orgPath(login, "actions/variables?per_page=1"))
 	data.Installations = restPages[installation](c, orgPath(login, "installations"), "installations", 1000)
 	data.PATs = restPages[patGrant](c, orgPath(login, "personal-access-tokens"), "", 1000)
 	data.Webhooks = restPages[webhook](c, orgPath(login, "hooks"), "", 200)
 
 	if d.isCloud() {
-		data.OIDCProperties = restGet[[]oidcPropertyInclusion](c, orgPath(login, "actions/oidc/customization/properties/repo"))
-		data.HostedRunners = restPages[hostedRunner](c, orgPath(login, "actions/hosted-runners"), "runners", 500)
 		data.CredAuth = restPages[credentialAuthorization](c, orgPath(login, "credential-authorizations"), "", 2000)
-		data.NetworkCfgs = restPages[networkConfiguration](c, orgPath(login, "settings/network-configurations"), "network_configurations", 200)
 	} else {
-		data.OIDCProperties = failResult[[]oidcPropertyInclusion](errNotApplicable)
-		data.HostedRunners = failResult[pageList[hostedRunner]](errNotApplicable)
 		data.CredAuth = failResult[pageList[credentialAuthorization]](errNotApplicable)
-		data.NetworkCfgs = failResult[pageList[networkConfiguration]](errNotApplicable)
 	}
 	if d.isCloud() && !d.EMU {
 		data.SCIM = restGet[scimList](c, "scim/v2/organizations/"+url.PathEscape(login)+"/Users?startIndex=1&count=1")
